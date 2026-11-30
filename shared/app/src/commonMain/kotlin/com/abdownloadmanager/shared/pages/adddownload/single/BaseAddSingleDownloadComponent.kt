@@ -18,6 +18,7 @@ import com.abdownloadmanager.shared.storage.ISelectQueueStorage
 import com.abdownloadmanager.shared.util.DownloadItemOpener
 import com.abdownloadmanager.shared.util.DownloadSystem
 import com.abdownloadmanager.shared.util.FileIconProvider
+import com.abdownloadmanager.shared.util.FilenameFixer
 import com.abdownloadmanager.shared.util.category.Category
 import com.abdownloadmanager.shared.util.category.CategoryItem
 import com.abdownloadmanager.shared.util.category.CategoryManager
@@ -34,6 +35,8 @@ import ir.amirab.downloader.downloaditem.IDownloadCredentials
 import ir.amirab.downloader.queue.QueueManager
 import ir.amirab.downloader.utils.OnDuplicateStrategy
 import ir.amirab.downloader.utils.orDefault
+import ir.amirab.util.FileNameValidator
+import ir.amirab.util.HttpUrlUtils
 import ir.amirab.util.compose.StringSource
 import ir.amirab.util.flow.combineStateFlows
 import ir.amirab.util.flow.mapStateFlow
@@ -80,9 +83,15 @@ abstract class BaseAddSingleDownloadComponent(
     ContainsEffects<BaseAddSingleDownloadComponent.Effects> by supportEffects() {
     private val _shouldShowWindow = MutableStateFlow(importOptions.silentImport == null)
     override val shouldShowWindow: StateFlow<Boolean> = _shouldShowWindow.asStateFlow()
+    private val resolvedInitialName = initialCredentials.extraConfig.getAndFixSuggestedName()
+        ?.takeIf { FileNameValidator.isValidFileName(it) }
+        ?: HttpUrlUtils.extractNameFromLink(initialCredentials.credentials.link)
+            ?.let(FilenameFixer::fix)
+            ?.takeIf { FileNameValidator.isValidFileName(it) }
+        ?: if (initialCredentials.credentials.link.isNotBlank()) "download" else ""
     val downloadInputsComponent = downloaderInUi.createNewDownloadInputs(
         initialFolder = appRepository.saveLocation.value,
-        initialName = initialCredentials.extraConfig.getAndFixSuggestedName().orEmpty(),
+        initialName = resolvedInitialName,
         downloadSystem = downloadSystem,
         scope = scope,
         initialCredentials = initialCredentials.credentials,

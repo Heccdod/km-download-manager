@@ -111,15 +111,25 @@ abstract class NewDownloadUiChecker<
 
         linkChecker.suggestedName
             .onEach {
-                it?.let { name ->
+                it?.takeIf { name -> name.isNotBlank() }?.let { name ->
                     this.name.update { name }
                 }
             }.launchIn(scope)
 
-
+        var isFirstCredentialsEmission = true
         credentials.onEach { credentials ->
             linkChecker.credentials.update { credentials }
-            scheduleRefresh(alsoRecheckLink = true)
+            if (isFirstCredentialsEmission) {
+                isFirstCredentialsEmission = false
+                if (credentials.link.isNotBlank()) {
+                    refreshResponseInfoImmediately.tryEmit(Unit)
+                    scheduleRecheckAddToDownloadIsPossible.tryEmit(Unit)
+                } else {
+                    scheduleRefresh(alsoRecheckLink = false)
+                }
+            } else {
+                scheduleRefresh(alsoRecheckLink = true)
+            }
         }.launchIn(scope)
         name.onEach { name ->
             if (newDownloadChecker.name.value != name) {

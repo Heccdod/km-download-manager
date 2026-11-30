@@ -163,7 +163,9 @@ class HttpDownloadJob(
             }
             onDownloadResuming(isInFirstResume)
             try {
-                fetchDownloadInfoAndValidate()
+                fetchDownloadInfoAndValidate(
+                    isFirstFreshStart = isInFirstResume && parts.isEmpty(),
+                )
                 createPartsIfNotCreated()
                 prepareDestination {
                     _status.value = DownloadJobStatus.PreparingFile(it)
@@ -604,7 +606,8 @@ class HttpDownloadJob(
                     ),
                     strictMode = strictDownload,
                     partSplitLock = partSplitLock,
-                    minPartProvider = { downloadManager.settings.minPartSize }
+                    minPartProvider = { downloadManager.settings.minPartSize },
+                    supportsRange = supportsConcurrent != false,
                 ).also { partDownloader: HttpPartDownloader ->
                     partDownloader.onTooManyErrors = {
                         onPartHaveToManyError(it)
@@ -629,11 +632,16 @@ class HttpDownloadJob(
     }
 
     private suspend fun fetchDownloadInfoAndValidate(
+        isFirstFreshStart: Boolean = false,
     ) {
 //        println("fetch download ")
 
 //        thisLogger().info("fetchDownloadInfoAndValidate")
-        val response = client.test(downloadItem).expectSuccess()
+        val response = client.test(
+            credentials = downloadItem,
+            useCache = isFirstFreshStart,
+            populateCache = false,
+        ).expectSuccess()
 
         supportsConcurrent?.let { previouslyConcurrentWasSupported ->
             if (previouslyConcurrentWasSupported && !response.resumeSupport) {

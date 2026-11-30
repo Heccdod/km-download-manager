@@ -36,6 +36,7 @@ class HttpPartDownloader(
     val strictMode: Boolean,
     partSplitLock: Any,
     minPartProvider: MinPartSizeProvider,
+    val supportsRange: Boolean = true,
 ) : PartDownloader<RangedPart>(
     part = part,
     getDestWriter = getDestWriter
@@ -43,7 +44,7 @@ class HttpPartDownloader(
 
 
     private suspend fun establishConnection(
-        from: Long,
+        from: Long?,
         to: Long?,
     ): Connection<HttpResponseInfo> {
         val connect = client.connect(credentials, from, to)
@@ -98,7 +99,11 @@ class HttpPartDownloader(
         //we copy part because maybe part::to property will change during part split,
         //so we make backup of current part to validate http response
         val partCopy = part.copy()
-        val conn = establishConnection(partCopy.current, partCopy.to)
+        val shouldOmitRange = !supportsRange && partCopy.current == 0L && partCopy.to == null
+        val conn = establishConnection(
+            from = if (shouldOmitRange) null else partCopy.current,
+            to = partCopy.to,
+        )
 //        thisLogger().info("connection established")
         if (stop || !currentCoroutineContext().isActive) {
             conn.close()
@@ -116,6 +121,10 @@ class HttpPartDownloader(
             var throwServerPartIsNotTheSameAsWeExpectException: Boolean
             if (strictMode) {
                 throwServerPartIsNotTheSameAsWeExpectException = true
+                // 盲分片从头下载（未知总大小）时，实际 200 响应带具体 Content-Length 属于正常情况，放行流式下载
+                if (partCopy.isBlind && partCopy.current == 0L) {
+                    throwServerPartIsNotTheSameAsWeExpectException = false
+                }
                 // allow pass through if the request range start and response range start are the same
                 conn.responseInfo.contentRange?.range?.let { range ->
                     if (range.first == partCopy.current) {
@@ -127,7 +136,7 @@ class HttpPartDownloader(
                 }
             } else {
                 // just download it we don't want to validate anything here
-                throwServerPartIsNotTheSameAsWeExpectException = true
+                throwServerPartIsNotTheSameAsWeExpectException = false
             }
             val serverPartIsNotTheSameAsWeExpectException = ServerPartIsNotTheSameAsWeExpectException(
                 start = partCopy.current,

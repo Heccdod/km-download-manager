@@ -19,7 +19,7 @@ class HLSLinkChecker(
     initialCredentials = credentials
 ) {
     private val _suggestedName: MutableStateFlow<String?> = MutableStateFlow(null)
-    override val suggestedName: StateFlow<String?> = MutableStateFlow(null)
+    override val suggestedName: StateFlow<String?> = _suggestedName.asStateFlow()
     private val _duration: MutableStateFlow<Double?> = MutableStateFlow(null)
     val duration: StateFlow<Double?> = _duration.asStateFlow()
     override val downloadSize: StateFlow<DownloadSize.Duration?> = _duration.mapStateFlow {

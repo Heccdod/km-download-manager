@@ -9,6 +9,7 @@ import okhttp3.*
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
+import java.util.concurrent.TimeUnit
 
 class OkHttpHttpDownloaderClient(
     private val okHttpClient: OkHttpClient,
@@ -21,13 +22,19 @@ class OkHttpHttpDownloaderClient(
         downloadCredentials: IHttpBasedDownloadCredentials,
         start: Long?,
         end: Long?,
+        clientCustomizer: (OkHttpClient.Builder.() -> Unit)? = null,
         extraBuilder: Request.Builder.() -> Unit,
     ): Call {
         val rangeHeader = start?.let {
             createRangeHeader(start, end)
         }
-        return okHttpClient
-            .applyProxy(downloadCredentials)
+        val baseClient = okHttpClient.applyProxy(downloadCredentials)
+        val effectiveClient = if (clientCustomizer != null) {
+            baseClient.newBuilder().apply(clientCustomizer).build()
+        } else {
+            baseClient
+        }
+        return effectiveClient
             .newCall(
                 Request.Builder()
                     .url(downloadCredentials.link)
@@ -141,6 +148,11 @@ class OkHttpHttpDownloaderClient(
             downloadCredentials = credentials,
             start = start,
             end = end,
+            clientCustomizer = {
+                connectTimeout(5, TimeUnit.SECONDS)
+                readTimeout(8, TimeUnit.SECONDS)
+                callTimeout(12, TimeUnit.SECONDS)
+            },
             extraBuilder = {
 //                head()
             }

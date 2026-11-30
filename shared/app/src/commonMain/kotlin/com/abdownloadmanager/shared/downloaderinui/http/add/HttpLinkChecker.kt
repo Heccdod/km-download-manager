@@ -33,9 +33,21 @@ class HttpLinkChecker(
     }
 
     private fun updateNameAndLength(responseInfo: HttpResponseInfo?) {
-        val suggestedName = responseInfo
-            ?.fileName ?: HttpUrlUtils.extractNameFromLink(credentials.value.link)
+        val link = credentials.value.link
+        val extractedFallback = HttpUrlUtils.extractNameFromLink(link)
             ?.let(FilenameFixer::fix)
+            ?.takeIf { it.isNotBlank() }
+        val suggestedName = if (responseInfo == null) {
+            _suggestedName.value?.takeIf { it.isNotBlank() }
+                ?: extractedFallback
+                ?: if (link.isNotBlank()) "download" else null
+        } else {
+            responseInfo.fileName
+                ?.let(FilenameFixer::fix)
+                ?.takeIf { it.isNotBlank() }
+                ?: extractedFallback
+                ?: if (link.isNotBlank()) "download" else null
+        }
         val length = responseInfo?.run {
             totalLength.takeIf { isSuccessFul }
         }
