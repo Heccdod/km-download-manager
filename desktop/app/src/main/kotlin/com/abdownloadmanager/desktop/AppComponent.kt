@@ -824,39 +824,84 @@ class AppComponent(
         }
     }
 
+    private val recentAddDialogRequests = LinkedHashMap<String, Long>()
+
     override fun openAddDownloadDialog(
         links: List<AddDownloadCredentialsInUiProps>,
         importOptions: ImportOptions,
     ) {
         scope.launch {
             //remove duplicates
-            val addDownloadCredentialsProps = links.distinctBy {
-                it.credentials
+            val addDownloadCredentialsProps = links
+                .filter { it.credentials.link.isNotBlank() }
+                .distinctBy { it.credentials.link }
+            if (addDownloadCredentialsProps.isEmpty()) {
+                return@launch
             }
-            addDownloadPageControl.navigate {
-                val newItems = buildList {
-                    addAll(it.items)
-                    if (addDownloadCredentialsProps.size > 1) {
+            if (addDownloadCredentialsProps.size == 1) {
+                val targetLink = addDownloadCredentialsProps.first().credentials.link
+                val now = System.currentTimeMillis()
+                var shouldSkipByDebounce = false
+                synchronized(recentAddDialogRequests) {
+                    val iter = recentAddDialogRequests.entries.iterator()
+                    while (iter.hasNext()) {
+                        if (now - iter.next().value > 2_500L) {
+                            iter.remove()
+                        }
+                    }
+                    val lastOpened = recentAddDialogRequests[targetLink]
+                    if (lastOpened != null && now - lastOpened <= 2_500L) {
+                        shouldSkipByDebounce = true
+                    } else {
+                        recentAddDialogRequests[targetLink] = now
+                    }
+                }
+                var alreadyOpened = false
+                addDownloadPageControl.navigate { pages ->
+                    val existingIndex = pages.items.indexOfFirst { config ->
+                        config is AddDownloadConfig.SingleAddConfig &&
+                            config.newDownload.credentials.link == targetLink
+                    }
+                    if (existingIndex >= 0) {
+                        alreadyOpened = true
+                        pages.copy(selectedIndex = existingIndex)
+                    } else if (shouldSkipByDebounce) {
+                        pages
+                    } else {
+                        val newItems = buildList {
+                            addAll(pages.items)
+                            add(
+                                AddDownloadConfig.SingleAddConfig(
+                                    addDownloadCredentialsProps.first(),
+                                    importOptions,
+                                )
+                            )
+                        }
+                        pages.copy(
+                            items = newItems,
+                            selectedIndex = newItems.lastIndex
+                        )
+                    }
+                }
+                if (alreadyOpened) {
+                    ir.amirab.util.desktop.PlatformAppActivator.active()
+                }
+            } else {
+                addDownloadPageControl.navigate { pages ->
+                    val newItems = buildList {
+                        addAll(pages.items)
                         add(
                             AddDownloadConfig.MultipleAddConfig(
                                 addDownloadCredentialsProps,
                                 importOptions,
                             )
                         )
-                    } else {
-                        add(
-                            AddDownloadConfig.SingleAddConfig(
-                                addDownloadCredentialsProps.first(),
-                                importOptions,
-                            )
-                        )
                     }
+                    pages.copy(
+                        items = newItems,
+                        selectedIndex = newItems.lastIndex
+                    )
                 }
-                val copy = it.copy(
-                    items = newItems,
-                    selectedIndex = newItems.lastIndex
-                )
-                copy
             }
         }
     }

@@ -26,6 +26,7 @@ class DefaultAppIPCServiceImpl : IDefaultAppIPCService, KoinComponent {
     private val integrationHandler: IntegrationHandler by inject()
 
     override suspend fun addDownloadByGui(request: AddDownloadsFromIntegration) {
+        awaitAppBoot()
         integrationHandler.addDownloadByGui(request)
     }
 
