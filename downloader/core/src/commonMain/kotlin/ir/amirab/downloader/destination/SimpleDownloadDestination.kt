@@ -4,10 +4,9 @@ import ir.amirab.downloader.anntation.HeavyCall
 import ir.amirab.downloader.part.DownloadPart
 import ir.amirab.downloader.utils.EmptyFileCreator
 import ir.amirab.util.tryAtomicMove
-import okio.FileHandle
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 class SimpleDownloadDestination(
     file: File,
@@ -28,41 +27,48 @@ class SimpleDownloadDestination(
         outputFile
     }
 
-    private var _fileHandle: FileHandle? = null
-    private val fileHandle: FileHandle
+    @Volatile
+    private var _fileChannel: FileChannel? = null
+    private val fileChannel: FileChannel
         get() {
             synchronized(this) {
-                if (_fileHandle == null) {
-                    return initFileHandle()
-                }
+                return _fileChannel ?: initFileChannel()
             }
-            return _fileHandle!!
         }
 
-    private fun initFileHandle(): FileHandle {
-        // let's open a file for writing to it!
+    private fun initFileChannel(): FileChannel {
+        // let's open a file for lock-free positional writing!
         // it will be removed when all parts are cancelled so this method
         // maybe called multiple times
-        val handle = FileSystem.SYSTEM.openReadWrite(fileToWrite.toOkioPath())
-        _fileHandle = handle
-        return handle
+        val channel = FileChannel.open(
+            fileToWrite.toPath(),
+            StandardOpenOption.READ,
+            StandardOpenOption.WRITE,
+        )
+        _fileChannel = channel
+        return channel
     }
 
     private fun removeFileHandle() {
-        //close and release handle to unlock the file
+        // flush remaining OS buffers and release channel to unlock the file
         synchronized(this) {
-            _fileHandle?.close()
-            _fileHandle = null
+            _fileChannel?.let { channel ->
+                runCatching { channel.force(false) }
+                runCatching { channel.close() }
+            }
+            _fileChannel = null
         }
     }
 
     override fun onAllFilePartsRemoved() {
         super.onAllFilePartsRemoved()
-//        println("release handle")
         removeFileHandle()
     }
 
     override fun onAllPartsCompleted(onProgressUpdate: (Int?) -> Unit) {
+        // 确保移动或完成前所有写缓冲已刷新且文件句柄已关闭（Windows 文件锁敏感）
+        flush()
+        removeFileHandle()
         if (appendExtensionToIncompleteDownloads) {
             // this function maybe called at some point that we may not even start download yet.
             // for example when the download has already completed, the DownloadJob will call this function! so we should do nothing.
@@ -100,10 +106,10 @@ class SimpleDownloadDestination(
         val returned = returnIfAlreadyHaveWriter(part.getID())
         returned?.let { return it }
         val writer = DestWriter(
-            part.getID(),
-            outFile,
-            part.current,
-            fileHandle,
+            id = part.getID(),
+            file = outFile,
+            seekPos = part.current,
+            fileChannel = fileChannel,
         )
         synchronized(this) {
             fileParts.add(writer)
@@ -112,8 +118,13 @@ class SimpleDownloadDestination(
     }
 
     override fun flush() {
-        runCatching {
-            _fileHandle?.flush()
+        val writers = synchronized(this) {
+            fileParts.toList()
+        }
+        for (writer in writers) {
+            runCatching {
+                writer.flushBuffer()
+            }
         }
     }
 
@@ -123,8 +134,6 @@ class SimpleDownloadDestination(
 
     @HeavyCall
     override suspend fun prepareFile(onProgressUpdate: (Int?) -> Unit) {
-//        println("preparing file ")
-//        println("file info path=$outputFile size=${outputFile.runCatching { length() }.getOrNull()}")
         val incompleteFile = fileToWrite
         prepareDestinationFolder()
         emptyFileCreator

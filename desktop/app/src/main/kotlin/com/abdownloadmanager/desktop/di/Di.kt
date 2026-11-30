@@ -654,8 +654,30 @@ val appModule = module {
     single<OkHttpClient>(BaseOKHttpClientQualifier) {
         val appSSLFactoryProvider: AppSSLFactoryProvider = get()
         val appHostNameVerifier: AppHostNameVerifier = get()
+        val defaultSocketFactory = javax.net.SocketFactory.getDefault()
+        val tunedSocketFactory = object : javax.net.SocketFactory() {
+            private fun tune(socket: java.net.Socket): java.net.Socket = socket.apply {
+                runCatching { receiveBufferSize = 256 * 1024 }
+                runCatching { tcpNoDelay = true }
+            }
+
+            override fun createSocket(): java.net.Socket = tune(defaultSocketFactory.createSocket())
+            override fun createSocket(host: String?, port: Int): java.net.Socket =
+                tune(defaultSocketFactory.createSocket(host, port))
+            override fun createSocket(host: String?, port: Int, localHost: java.net.InetAddress?, localPort: Int): java.net.Socket =
+                tune(defaultSocketFactory.createSocket(host, port, localHost, localPort))
+            override fun createSocket(host: java.net.InetAddress?, port: Int): java.net.Socket =
+                tune(defaultSocketFactory.createSocket(host, port))
+            override fun createSocket(address: java.net.InetAddress?, port: Int, localAddress: java.net.InetAddress?, localPort: Int): java.net.Socket =
+                tune(defaultSocketFactory.createSocket(address, port, localAddress, localPort))
+        }
         OkHttpClient
             .Builder()
+            .connectionPool(okhttp3.ConnectionPool(64, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .socketFactory(tunedSocketFactory)
             .dispatcher(Dispatcher().apply {
                 //bypass limit on concurrent connections!
                 maxRequests = Int.MAX_VALUE

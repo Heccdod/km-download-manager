@@ -2,10 +2,13 @@ package ir.amirab.downloader.destination
 
 import ir.amirab.downloader.anntation.HeavyCall
 import okio.Buffer
+import okio.BufferedSink
 import okio.FileHandle
-import okio.FileSystem
-import okio.Sink
+import okio.buffer
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import kotlin.math.min
 
 /**
  * this class provide an interface for independent write buffer by Part Manager Crew
@@ -14,14 +17,26 @@ class DestWriter(
     val id: Long,
     val file: File,
     var seekPos: Long,
-    val writer: FileHandle,
+    val writer: FileHandle? = null,
+    val fileChannel: FileChannel? = null,
 ) {
+    companion object {
+        const val WRITE_BUFFER_SIZE = 512 * 1024 // 512 KiB per part
+    }
 
     private var status: Status = Status.NotPrepared
 
+    @Transient
+    private var bufferedSink: BufferedSink? = null
 
     @Transient
-    private var sink: Sink? = null
+    private var writeBuffer: ByteArray? = null
+
+    @Transient
+    private var bufferedBytes: Int = 0
+
+    @Transient
+    private var bufferStartOffset: Long = seekPos
 
     @HeavyCall
     @Synchronized
@@ -34,18 +49,63 @@ class DestWriter(
         }
 
         status = Status.Preparing
-        sink = writer.sink(seekPos)
+        if (fileChannel != null) {
+            writeBuffer = ByteArray(WRITE_BUFFER_SIZE)
+            bufferedBytes = 0
+            bufferStartOffset = seekPos
+        } else {
+            val handle = requireNotNull(writer) { "either fileChannel or writer must be provided" }
+            bufferedSink = handle.sink(seekPos).buffer()
+        }
         status = Status.Prepared
-//        println("part #$id started to write from $seekPos")
+    }
+
+    private fun flushBufferLocked() {
+        val channel = fileChannel ?: return
+        val buf = writeBuffer ?: return
+        if (bufferedBytes <= 0) return
+        val byteBuf = ByteBuffer.wrap(buf, 0, bufferedBytes)
+        var pos = bufferStartOffset
+        while (byteBuf.hasRemaining()) {
+            val written = channel.write(byteBuf, pos)
+            if (written <= 0) {
+                throw IllegalStateException("FileChannel.write returned $written")
+            }
+            pos += written
+        }
+        bufferStartOffset = pos
+        bufferedBytes = 0
+    }
+
+    @Synchronized
+    fun flushBuffer() {
+        if (fileChannel != null) {
+            flushBufferLocked()
+        } else {
+            bufferedSink?.flush()
+        }
     }
 
     @Synchronized
     fun release() {
-        sink?.close()
-        status = Status.NotPrepared
-//        println("part #$id stopped to write to $seekPos")
+        try {
+            if (fileChannel != null) {
+                flushBufferLocked()
+            } else {
+                bufferedSink?.let { sink ->
+                    runCatching { sink.flush() }
+                    sink.close()
+                }
+            }
+        } finally {
+            writeBuffer = null
+            bufferedBytes = 0
+            bufferedSink = null
+            status = Status.NotPrepared
+        }
     }
 
+    @Synchronized
     fun write(buffer: Buffer, length: Long = buffer.size) {
         val currentStatus = status
         if (currentStatus == Status.NotPrepared) {
@@ -57,15 +117,31 @@ class DestWriter(
         if (currentStatus == Status.Prepared) {
             status = Status.Writing
         }
-        sink!!.write(buffer, length)
+        if (fileChannel != null) {
+            val buf = requireNotNull(writeBuffer) { "writeBuffer not initialized" }
+            var remaining = length
+            while (remaining > 0L) {
+                val space = buf.size - bufferedBytes
+                val toRead = min(remaining, space.toLong()).toInt()
+                val actualRead = buffer.read(buf, bufferedBytes, toRead)
+                if (actualRead <= 0) {
+                    break
+                }
+                bufferedBytes += actualRead
+                remaining -= actualRead
+                if (bufferedBytes >= buf.size) {
+                    flushBufferLocked()
+                }
+            }
+        } else {
+            bufferedSink!!.write(buffer, length)
+        }
         seekPos += length
-//    println("seek :$seekPos")
     }
 
     enum class Status { NotPrepared, Preparing, Prepared, Writing, Finished }
 
     fun use(block: (DestWriter) -> Unit) {
-//        println("using dest")
         prepare()
         try {
             block(this)
@@ -73,7 +149,6 @@ class DestWriter(
             throw e
         } finally {
             try {
-//                println("release dest")
                 release()
             } catch (_: Exception) {
             }

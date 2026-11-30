@@ -21,7 +21,33 @@ class DesktopSystemProxySelectorProvider(
         }
     }
 
+    @Volatile
+    private var cachedSelector: ProxySelector? = null
+
+    @Volatile
+    private var cachedAtMs: Long = 0L
+
     override fun getSystemProxySelector(): ProxySelector? {
-        return proxySearch.proxySelector
+        val now = System.currentTimeMillis()
+        val current = cachedSelector
+        if (current != null && now - cachedAtMs < CACHE_TTL_MS) {
+            return current
+        }
+        return synchronized(this) {
+            val nowLocked = System.currentTimeMillis()
+            val refreshed = cachedSelector
+            if (refreshed != null && nowLocked - cachedAtMs < CACHE_TTL_MS) {
+                refreshed
+            } else {
+                proxySearch.proxySelector.also {
+                    cachedSelector = it
+                    cachedAtMs = nowLocked
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val CACHE_TTL_MS = 30_000L
     }
 }

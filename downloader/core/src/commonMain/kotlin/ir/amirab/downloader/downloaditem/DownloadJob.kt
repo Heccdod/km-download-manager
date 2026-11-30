@@ -56,7 +56,7 @@ abstract class DownloadJob(
         activeDownloadScope?.launch(Dispatchers.IO) {
             while (true) {
                 saveState()
-                delay(1.seconds)
+                delay(3.seconds)
             }
         }
     }

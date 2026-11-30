@@ -78,7 +78,8 @@ abstract class PartDownloader<
             val result = runCatching {
                 while (coroutineContext.isActive || !stop) {
                     if (tries > 0) {
-                        delay(RetryDelay.milliseconds)
+                        val backoffMs = if (tries == 1) 250L else min(RetryDelay * tries, 3_000L)
+                        delay(backoffMs.milliseconds)
 //                        println("#${part.from}retrying $tries")
                     }
                     if (haveToManyErrors()) {
@@ -253,7 +254,7 @@ abstract class PartDownloader<
         val buffer = Buffer()
         var totalReadCount = 0L
         var firstLoop = true
-        val bufferSize = DEFAULT_BUFFER_SIZE.toLong()
+        val bufferSize = 64 * 1024L
         while (true) {
             if (stop || Thread.currentThread().isInterrupted) {
                 onCanceled(kotlinx.coroutines.CancellationException())

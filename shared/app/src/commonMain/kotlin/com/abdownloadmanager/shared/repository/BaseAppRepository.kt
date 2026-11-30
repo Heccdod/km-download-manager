@@ -104,6 +104,7 @@ open class BaseAppRepository(
 
     private fun updateDownloadSettings() {
         downloadSettings.defaultThreadCount = threadCount.value
+        downloadSettings.minPartSize = minPartSize.value
         downloadSettings.dynamicPartCreationMode = dynamicPartCreation.value
         downloadSettings.useServerLastModifiedTime = useServerLastModifiedTime.value
         downloadSettings.appendExtensionToIncompleteDownloads = appendExtensionToIncompleteDownloads.value

@@ -39,9 +39,10 @@ class OkioCustomizedThrottler internal constructor(
      */
     private var allocatedUntil: Long,
 ) {
+    @Volatile
     private var bytesPerSecond: Long = 0L
-    private var waitByteCount: Long = 8 * 1024 // 8 KiB.
-    private var maxByteCount: Long = 256 * 1024 // 256 KiB.
+    private var waitByteCount: Long = 32 * 1024 // 32 KiB.
+    private var maxByteCount: Long = 512 * 1024 // 512 KiB.
 
     val lock: ReentrantLock = ReentrantLock()
     val condition: Condition = lock.newCondition()
@@ -77,6 +78,7 @@ class OkioCustomizedThrottler internal constructor(
      */
     internal fun take(byteCount: Long): Long {
         require(byteCount > 0)
+        if (bytesPerSecond == 0L) return byteCount
 
         lock.withLock {
             while (true) {

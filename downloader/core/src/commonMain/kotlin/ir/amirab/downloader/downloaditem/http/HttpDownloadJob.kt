@@ -350,9 +350,11 @@ class HttpDownloadJob(
 
     private val partSplitLock = Any()
     private val partLoopLock = Mutex()
+    private val partSchedulePending = java.util.concurrent.atomic.AtomicBoolean(false)
 
     //    private val c = AtomicInteger(0)
     private fun beginDownloadParts() {
+        partSchedulePending.set(true)
         if (partLoopLock.isLocked) {
             return
         }
@@ -362,67 +364,69 @@ class HttpDownloadJob(
             }
 //            c.incrementAndGet()
             try {
-                val activeCount = getPartDownloaderList()
-                    .count { it.active }
-                val howMuchCreate = getRequestedPartitionCount() - activeCount
-                if (howMuchCreate > 0) {
-                    val mutableInactivePartDownloaderList = getPartDownloaderList()
-                        .filter { !it.active && !it.part.isCompleted }
-                        .sortedBy { it.part.from }
-                        .toMutableList()
+                while (partSchedulePending.getAndSet(false)) {
+                    val activeCount = getPartDownloaderList()
+                        .count { it.active && !it.part.isCompleted }
+                    val howMuchCreate = getRequestedPartitionCount() - activeCount
+                    if (howMuchCreate > 0) {
+                        val mutableInactivePartDownloaderList = getPartDownloaderList()
+                            .filter { !it.active && !it.part.isCompleted }
+                            .sortedBy { it.part.from }
+                            .toMutableList()
 //                    println(mutableInactivePartDownloaderList)
 
-                    fun getPartDownloader(): HttpPartDownloader? {
-                        val inactivePart =
-                            runCatching { mutableInactivePartDownloaderList.removeAt(0) }.getOrNull()
-                        if (inactivePart != null) return inactivePart
-                        if (supportsConcurrent == true && downloadManager.settings.dynamicPartCreationMode) {
-                            synchronized(partSplitLock) {
-                                val candidates = getPartDownloaderList()
-                                    .toList()
-                                    .filter { it.canBeSplit() }
-                                    .sortedByDescending {
-                                        it.part.remainingLength
-                                    }
-                                for (i in candidates) {
-                                    val newPart = i.splitPart()
-                                    if (newPart != null) {
+                        fun getPartDownloader(): HttpPartDownloader? {
+                            val inactivePart =
+                                runCatching { mutableInactivePartDownloaderList.removeAt(0) }.getOrNull()
+                            if (inactivePart != null) return inactivePart
+                            if (supportsConcurrent == true && downloadManager.settings.dynamicPartCreationMode) {
+                                synchronized(partSplitLock) {
+                                    val candidates = getPartDownloaderList()
+                                        .toList()
+                                        .filter { it.canBeSplit() }
+                                        .sortedByDescending {
+                                            it.part.remainingLength
+                                        }
+                                    for (i in candidates) {
+                                        val newPart = i.splitPart()
+                                        if (newPart != null) {
 //                                        println("a part split")
-                                        parts.add(newPart)
-                                        parts.sortBy { it.from }
-                                        return getOrCreatePartDownloader(newPart)
+                                            parts.add(newPart)
+                                            parts.sortBy { it.from }
+                                            return getOrCreatePartDownloader(newPart)
+                                        }
                                     }
                                 }
                             }
+                            return null
                         }
-                        return null
-                    }
-                    for (i in 1..howMuchCreate) {
-                        val partDownloader = getPartDownloader()
-                        if (partDownloader == null) {
+                        for (i in 1..howMuchCreate) {
+                            val partDownloader = getPartDownloader()
+                            if (partDownloader == null) {
 //                            println("part downloader is null")
-                            break
-                        }
-                        if (partDownloader.part.isCompleted) {
+                                break
+                            }
+                            if (partDownloader.part.isCompleted) {
 //                            println("it seems part is downloaded!")
-                            continue
-                        }
+                                continue
+                            }
 //                        println("got new part downloader ${partDownloader.part}")
-                        partDownloader.start()
-                    }
-                }
-                if (howMuchCreate < 0) {
-                    partDownloaderList.values
-                        .toList()
-                        .filter { it.active }
-                        .sortedByDescending { it.part.from }
-                        .take(-howMuchCreate)
-                        .onEach {
-                            it.stop()
-                        }.onEach {
-                            it.join()
-                            it.awaitIdle()
+                            partDownloader.start()
                         }
+                    }
+                    if (howMuchCreate < 0) {
+                        partDownloaderList.values
+                            .toList()
+                            .filter { it.active }
+                            .sortedByDescending { it.part.from }
+                            .take(-howMuchCreate)
+                            .onEach {
+                                it.stop()
+                            }.onEach {
+                                it.join()
+                                it.awaitIdle()
+                            }
+                    }
                 }
             } catch (e: Exception) {
                 throw e
@@ -430,6 +434,9 @@ class HttpDownloadJob(
 //                println("C:" + c)
                 partLoopLock.unlock()
 //                c.decrementAndGet()
+                if (partSchedulePending.get()) {
+                    beginDownloadParts()
+                }
             }
         }
     }
