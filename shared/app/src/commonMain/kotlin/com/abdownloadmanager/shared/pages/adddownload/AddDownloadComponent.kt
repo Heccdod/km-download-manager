@@ -94,12 +94,13 @@ abstract class AddDownloadComponent(
     abstract val isFolderChangedResult: StateFlow<FolderChangeResult>
 
     fun persistFolder(folder: String, category: Category?) {
+        val normalized = ir.amirab.util.PathValidator.normalizeAbsolutePath(folder) ?: return
         if (category == null) {
-            appRepository.saveLocation.value = folder
+            appRepository.saveLocation.value = normalized
         } else {
             categoryManager.updateCategory(category.id) {
                 it.copy(
-                    path = folder,
+                    path = normalized,
                     usePath = true,
                 )
             }

@@ -29,8 +29,11 @@ abstract class FileUtilsBase : FileUtils {
     }
 
     override fun canWriteInThisFolder(folder: String): Boolean {
+        if (!ir.amirab.util.PathValidator.isStrictAbsolutePath(folder)) {
+            return false
+        }
         return runCatching {
-            File(folder).canUseThisAsFolder()
+            File(folder.trim()).canUseThisAsFolder()
         }.getOrElse { false }
     }
 

@@ -29,6 +29,10 @@ kotlin {
             api(libs.dbusJava.core)
             runtimeOnly(libs.dbusJava.unixSocket)
         }
+        val desktopTest = getByName("desktopTest")
+        desktopTest.dependencies {
+            implementation(kotlin("test"))
+        }
         androidMain.dependencies {
             implementation(libs.koin.core)
             implementation(libs.androidx.core.ktx)

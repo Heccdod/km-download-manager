@@ -222,15 +222,29 @@ class CategoryManager(
         previousDownloadFolder: String,
         currentDownloadFolder: String,
     ) {
-        val previousDownloadFolder = File(previousDownloadFolder).absoluteFile
-        val currentDownloadFolder = File(currentDownloadFolder).absoluteFile
+        val normalizedPrev = ir.amirab.util.PathValidator.normalizeAbsolutePath(previousDownloadFolder) ?: return
+        val normalizedCurr = ir.amirab.util.PathValidator.normalizeAbsolutePath(currentDownloadFolder) ?: return
+        val prevPath = java.nio.file.Paths.get(normalizedPrev)
+        val currPath = java.nio.file.Paths.get(normalizedCurr)
+        val isWindows = ir.amirab.util.PathValidator.isWindowsPlatform()
         for (category in getCategories()) {
-            val categoryPath = File(category.path).absoluteFile
-            if (categoryPath.startsWith(previousDownloadFolder)) {
-                val relativePath = categoryPath.relativeTo(previousDownloadFolder)
+            val normalizedCat = ir.amirab.util.PathValidator.normalizeAbsolutePath(category.path) ?: continue
+            val catPath = java.nio.file.Paths.get(normalizedCat)
+            val isPrefixMatch = if (isWindows) {
+                catPath.startsWith(prevPath) ||
+                    normalizedCat.equals(normalizedPrev, ignoreCase = true) ||
+                    normalizedCat.startsWith(
+                        if (normalizedPrev.endsWith(File.separator)) normalizedPrev else normalizedPrev + File.separator,
+                        ignoreCase = true,
+                    )
+            } else {
+                catPath.startsWith(prevPath)
+            }
+            if (isPrefixMatch && catPath.root == prevPath.root) {
+                val relativePath = prevPath.relativize(catPath)
                 updateCategory(category.id) {
                     it.copy(
-                        path = currentDownloadFolder.resolve(relativePath).absolutePath
+                        path = currPath.resolve(relativePath).normalize().toString()
                     )
                 }
             }

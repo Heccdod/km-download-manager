@@ -117,13 +117,19 @@ abstract class BaseAddSingleDownloadComponent(
             }
     }
 
+    private var userManuallyChangedFolder = false
+
+    private fun setFolderInternal(folder: String) {
+        downloadChecker.folder.update { folder }
+    }
+
     private fun useCategoryFolder(
         useCategory: Boolean,
     ): Boolean {
         val category = selectedCategory.value
         if (useCategory && category != null) {
             category.getDownloadPath()?.let {
-                setFolder(it)
+                setFolderInternal(it)
                 return true
             }
         }
@@ -131,7 +137,7 @@ abstract class BaseAddSingleDownloadComponent(
     }
 
     private fun useDefaultFolder() {
-        setFolder(appRepository.saveLocation.value)
+        setFolderInternal(appRepository.saveLocation.value)
     }
 
 
@@ -176,7 +182,8 @@ abstract class BaseAddSingleDownloadComponent(
     }
 
     fun setFolder(folder: String) {
-        downloadChecker.folder.update { folder }
+        userManuallyChangedFolder = true
+        setFolderInternal(folder)
     }
 
     fun setName(name: String) {
@@ -230,7 +237,7 @@ abstract class BaseAddSingleDownloadComponent(
                 setSelectedCategory(category)
                 suggestedUseCategory = true
             }
-            if (globalUseCategoryByDefault) {
+            if (globalUseCategoryByDefault && !userManuallyChangedFolder) {
                 setUseCategory(suggestedUseCategory)
             }
         }.launchIn(scope)
