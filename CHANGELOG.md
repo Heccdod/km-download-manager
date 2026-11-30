@@ -14,6 +14,24 @@
 
 ### Security
 
+## 1.12.0
+
+### Added
+
+- Rebranded application as **KM Download Manager (KMDM)** with isolated data directory (`.kmdm`), default download folder (`Downloads/KMDM`), local integration port (`15152`), and Native Messaging host (`com.kmdownloadmanager`)
+- Added **Silent Download (Notification Only)** mode under `Settings -> Browser Integration`: auto-starts intercepted browser downloads without modal dialogs and shows a clickable, hover-to-pause bottom-right floating toast displaying download status, file name, and URL
+
+### Fixed
+
+- Fixed Windows save directory corruption and cross-drive fallback by enforcing strict absolute path validation, draft-state folder input, case-insensitive category folder sync, and preserving manual download locations
+- Fixed slow download start and blocked add-download actions when file size or link metadata is unavailable; fixed blind part handling, unsupported `Range` requests, and `HLSLinkChecker` filename binding
+- Fixed duplicate add-download dialogs via dialog dedup/debounce and IPC startup await synchronization
+
+### Improved
+
+- Overhauled the download engine for higher throughput: lock-free `FileChannel` positional writes with 512 KiB per-part write buffers, removed blocking per-second `fsync`, lock-free `0L` speed-limiter fast path, 64 KiB read buffers, 250 ms fast retry backoff, work-stealing scheduling race fixes, tuned OkHttp connection pool & socket receive buffers, and 30 s system proxy caching
+- Optimized HTTP link probing with short timeouts (`5s/8s/12s`) and 30 s one-shot probe result reuse
+
 ## 1.11.4
 
 ### Fixed

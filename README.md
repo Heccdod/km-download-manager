@@ -1,100 +1,66 @@
 <div align="center">
-  <a href="https://abdownloadmanager.com" target="_blank">
-    <img width="180" src="assets/logo/app_logo_with_background.svg" alt="AB Download Manager Logo">
+  <a href="https://github.com/Heccdod/km-download-manager" target="_blank">
+    <img width="180" src="assets/logo/app_logo_with_background.svg" alt="KM Download Manager Logo">
   </a>
 </div>
-<h1 align="center">AB Download Manager</h1>
+<h1 align="center">KM Download Manager (KMDM)</h1>
 <p align="center">
-    <a href="https://github.com/amir1376/ab-download-manager/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/amir1376/ab-download-manager?color=greenlight&label=latest%20release"></a>
-    <a href="https://abdownloadmanager.com"><img alt="AB Download Manager Website" src="https://img.shields.io/badge/project-website-purple?&labelColor=gray"></a>
-    <a href="https://t.me/abdownloadmanager"><img alt="Telegram Channel" src="https://img.shields.io/badge/Telegram-Channel-blue?logo=telegram&labelColor=gray"></a>
-    <a href="https://t.me/abdownloadmanager_discussion"><img alt="Telegram Group" src="https://img.shields.io/badge/Telegram-Group-blue?logo=telegram&labelColor=gray"></a>
-    <a href="https://crowdin.com/project/ab-download-manager"><img alt="Crowdin" src="https://badges.crowdin.net/ab-download-manager/localized.svg"></a>
+    <a href="https://github.com/Heccdod/km-download-manager/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Heccdod/km-download-manager?color=brightgreen&label=latest%20release"></a>
+    <a href="https://github.com/Heccdod/km-download-manager/actions/workflows/publish.yml"><img alt="Release Build" src="https://img.shields.io/github/actions/workflow/status/Heccdod/km-download-manager/publish.yml?label=build"></a>
+    <a href="https://github.com/Heccdod/km-download-manager/blob/master/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Heccdod/km-download-manager?color=blue"></a>
 </p>
 
-<a href="https://abdownloadmanager.com" target="_blank">
-    <img alt="AB Download Manager Banner" src="assets/banners/app_banner.png"/>
+<a href="https://github.com/Heccdod/km-download-manager/releases/latest" target="_blank">
+    <img alt="KM Download Manager Banner" src="assets/banners/app_banner.png"/>
 </a>
 
-## Introduction
+## 简介 (Introduction)
 
-[AB Download Manager](https://abdownloadmanager.com) is a desktop app that helps you manage and organize your downloads more efficiently than ever before.
+**KM Download Manager (KMDM)** 是基于开源项目 [AB Download Manager](https://github.com/amir1376/ab-download-manager) 深度优化与定制的跨平台高速下载管理器（Apache-2.0 协议）。
 
-## Features
+针对日常下载与浏览器接管中的核心痛点进行了底层重构与增强，支持与原版 ABDM **并行共存**，互不冲突。
 
-- ⚡️ Faster Download Speed
-- ⏰ Queues and Schedulers
-- 🌐 Browser Extensions
-- 💻 Multiplatform (Android / Windows / Linux / Mac)
-- 🌙 Multiple Themes (Dark/Light/Black and more) with modern UI
-- ❤️ Free and Open Source
+## 相对上游 ABDM 的核心增强与修复
 
-Please visit [Project Website](https://abdownloadmanager.com) for more info.
+- **极速启动下载（无需死等文件大小）**：默认解除“加载中禁用添加按钮”阻塞，首次打开弹窗跳过 500ms 防抖并异步提取兜底文件名；重构 HTTP 探针为短超时（`5s / 8s / 12s`）与 30s 单次结果复用缓存，修复服务端不支持 `Range` 或返回未知大小流时的异常中断，做到接近即时开下。
+- **彻底根治双弹窗与浏览器强劫持**：主程序端增加同链接已开弹窗置顶复用与 2.5s 防抖保护，并修复 IPC 启动竞态；配合 [KMDM 浏览器扩展](https://github.com/Heccdod/km-download-manager-browser-integration) 的 MV3 单出口接管与“先暂停后无损交还”机制，避免点一次弹出两个窗口，同时显著提升重定向及强校验站点接管成功率。
+- **彻底修复 Windows 保存目录错位**：引入严格绝对路径校验与规范化，设置页目录输入框改为本地草稿态（支持完整输入盘符后再校验提交），修复 Windows 分类目录大小写匹配同步问题，且用户手动指定目录后不会被延迟自动分类覆写。
+- **下载引擎深度提速（逼近 IDM 体验）**：
+  - 使用基于 `FileChannel` 的无锁并发定位写盘（512 KiB 分片独享写缓冲）取代单句柄全局同步锁。
+  - 移除每秒阻塞全部写线程的全局 `fsync`，大幅降低高并发磁盘抖动与元数据频繁刷盘开销。
+  - 无限速（`0L`）采用零锁快路径，提升网络读缓冲至 64 KiB，并将首次失败重试退避缩短至 250ms。
+  - 修复多线程中后期 Work-Stealing 调度丢失与状态竞态问题，并调优 OkHttp 连接池、Socket 接收缓冲与 30s 系统代理缓存。
+- **静默下载（仅提示）模式**：可在 **设置 → 浏览器集成** 中开启“静默下载（仅提示）”。开启后，浏览器劫持传入的下载任务会自动静默开始，不再弹出确认或进度大窗，而是在屏幕右下角弹出独立无边框不抢焦点的悬浮通知卡片（显示 **已进行下载 / 文件 / 下载地址**），鼠标悬停自动暂停 6 秒倒计时，点击卡片即可随时呼出下载窗口。
 
-## Installation
+## 独立隔离参数（可与原版共存）
 
-<a href="https://github.com/amir1376/ab-download-manager/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/amir1376/ab-download-manager?color=greenlight&label=latest%20release"></a>
+| 项目 | KMDM 独立配置 |
+|---|---|
+| 应用名称 / 可执行名 | `KM Download Manager` / `KMDownloadManager` |
+| 配置与数据目录 | `~/.kmdm` |
+| 默认下载保存目录 | `~/Downloads/KMDM` |
+| 本地集成监听端口 | `15152` |
+| Native Messaging ID | `com.kmdownloadmanager` |
 
-### Download and Install the App
+> ⚠️ **注意**：因独立监听端口为 `15152` 且 Native Messaging ID 为 `com.kmdownloadmanager`，请务必搭配使用配套的 [KM Download Manager Browser Integration](https://github.com/Heccdod/km-download-manager-browser-integration) 扩展，不要使用原版应用商店中的旧扩展。
 
-<a href="https://abdownloadmanager.com"><img src="https://img.shields.io/badge/Official%20Website-897BFF?logo=abdownloadmanager&logoColor=fff&style=flat-square" alt="Official Website" height="32" /></a>
-<a href="https://github.com/amir1376/ab-download-manager/releases/latest"><img src="https://img.shields.io/badge/GitHub%20Releases-2a2f36?logo=github&logoColor=fff&style=flat-square" alt="GitHub Releases" height="32" /></a>
+## 安装方式 (Installation)
 
-#### Installation script (Linux)
+### 下载安装包
 
-The recommended way to install the app on Linux
+前往 [GitHub Releases](https://github.com/Heccdod/km-download-manager/releases/latest) 下载对应系统（Windows / Linux / macOS）的安装包或绿色压缩包。
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/amir1376/ab-download-manager/master/scripts/install.sh)
-```
-
-#### Winget or Scoop (for Windows)
-
-**winget**:
-
-```bash
-winget install amir1376.ABDownloadManager
-```
-
-**scoop**:
+### Linux 一键安装脚本
 
 ```bash
-scoop install extras/abdownloadmanager
+bash <(curl -fsSL https://raw.githubusercontent.com/Heccdod/km-download-manager/master/scripts/install.sh)
 ```
 
-#### Homebrew (for macOS & Linux)
+### 配套浏览器扩展
 
-```bash
-brew tap amir1376/tap && brew install --cask ab-download-manager
-```
+请前往 [km-download-manager-browser-integration Releases](https://github.com/Heccdod/km-download-manager-browser-integration/releases/latest) 下载 `chrome.zip`（Chrome / Edge 等 Chromium 内核浏览器）或 `firefox.zip`（Firefox）进行本地安装。
 
-> ⚠️ **Warning:** This software is NOT on Google Play or other app stores unless listed here. Any version **claiming to be or related to this project** should be considered SCAM and UNSAFE.
-
-For alternative installation methods, uninstallation instructions, and more details, please refer to the [wiki](https://github.com/amir1376/ab-download-manager/wiki/) page.
-
-### Browser Extensions
-
-<a href="https://addons.mozilla.org/en-US/firefox/addon/ab-download-manager/"><img src="https://img.shields.io/amo/v/ab-download-manager?label=Firefox&logo=firefoxbrowser" alt="Firefox Add-ons Version"></a>
-<a href="https://chromewebstore.google.com/detail/bbobopahenonfdgjgaleledndnnfhooj"> <img src="https://img.shields.io/chrome-web-store/v/bbobopahenonfdgjgaleledndnnfhooj?label=Chrome&logo=googlechrome" alt="Chrome Web Store Version"></a>
-
-You can download the browser extension to integrate the app with your browser.
-
-<p align="left">
-<a href="https://addons.mozilla.org/firefox/addon/ab-download-manager/">
-    <picture>
-        <img alt="Chrome Extension" src="./assets/banners/firefox-extension.png" height="48">
-    </picture>
-</a>
-<a href="https://chromewebstore.google.com/detail/bbobopahenonfdgjgaleledndnnfhooj">
-    <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="./assets/banners/chrome-extension_dark.png" height="48">
-        <source media="(prefers-color-scheme: light)" srcset="./assets/banners/chrome-extension_light.png" height="48">
-        <img alt="Chrome Extension" src="./assets/banners/chrome-extension_light.png" height="48">
-    </picture>
-</a>
-</p>
-
-## Screenshots
+## 界面预览 (Screenshots)
 
 <div align="center">
 <picture>
@@ -110,71 +76,32 @@ You can download the browser extension to integrate the app with your browser.
 </picture>
 </div>
 
-## Community
+## 相关仓库 (Repositories)
 
-- 📢 [Telegram Channel](https://t.me/abdownloadmanager) – News, announcements, and release updates.
-- 💬 [Telegram Group](https://t.me/abdownloadmanager_discussion) – Get help, report bugs, suggest features, and discuss
-  the project with the community.
+| 仓库 | 说明 |
+|---|---|
+| [Main Application](https://github.com/Heccdod/km-download-manager)（当前仓库） | **KM Download Manager** 桌面主程序 |
+| [Browser Integration](https://github.com/Heccdod/km-download-manager-browser-integration) | **KMDM** 配套浏览器扩展（Chrome / Edge / Firefox） |
 
-## Repositories And Source Code
+## 从源码构建 (Build From Source)
 
-There are multiple repositories related to the **AB Download Manager** project:
+1. 克隆本仓库。
+2. 下载并配置 [JetBrains Runtime (JBR 25)](https://github.com/JetBrains/JetBrainsRuntime/releases)，并将其加入 `PATH` 或设置 `JAVA_HOME` 环境变量。
+3. 在项目根目录执行以下命令打包桌面发行版：
 
-| Repository                                                                                 | Description                                                                   |
-|--------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
-| [Main Application](https://github.com/amir1376/ab-download-manager) (You are here)         | Contains the  **Application** that runs on your  **device**                   |
-| [Browser Integration](https://github.com/amir1376/ab-download-manager-browser-integration) | Contains the **Browser Extension** to be installed on your  **browser**       |
-| [Website](https://github.com/amir1376/ab-download-manager-website)                         | Contains the **AB Download Manager** [website](https://abdownloadmanager.com) |
+   ```bash
+   ./gradlew createReleaseFolderForCi
+   ```
 
-I've spent a lot of time to create this project.
+4. 构建产物输出路径：
 
-If you like my work, please consider giving it a ⭐ — thanks! ❤️
+   ```text
+   <project_dir>/build/ci-release
+   ```
 
-## Bug Report
+> CI 自动化打包配置可参考 [publish.yml](./.github/workflows/publish.yml)。
 
-If you notice any bugs in the source code, please report them via the `GitHub Issues` section.
+## 问题反馈与致谢 (Issues & Credits)
 
-## Build From Source
-
-To compile and test the desktop app on your local machine,
-follow these steps:
-
-1. Clone the project.
-2. Download and extract the [JBR](https://github.com/JetBrains/JetBrainsRuntime/releases), and make it available by either:
-    
-    - Adding it to your `PATH`, or
-    - Setting the `JAVA_HOME` environment variable to its installation path.
-  
-3. Navigate to the project directory, open your terminal and execute the following command:
-
-    ```bash
-    ./gradlew createReleaseFolderForCi
-    ```
-
-4. The output will be available at:
-
-    ```
-    <project_dir>/build/ci-release
-    ```
-
-> **Note**. This project is compiled and published by GitHub actions [here](./.github/workflows/publish.yml), so if you
-> faced any problem you can check that too.
-
-## Translations
-
-<a href="https://crowdin.com/project/ab-download-manager"><img alt="Crowdin" src="https://badges.crowdin.net/ab-download-manager/localized.svg"></a>
-
-If you’d like to help translate AB Download Manager into another language, or improve existing translations, you can do
-so on Crowdin. Here’s how:
-
-- Visit the project in [Crowdin](https://crowdin.com/project/ab-download-manager)
-- Please DO NOT submit translations via pull requests.
-- If you want to add a new language, please see [this](https://github.com/amir1376/ab-download-manager/issues/144).
-
-## Contribution
-
-If you want to contribute to this project, please read [Contributing Guide](CONTRIBUTING.md) first.
-
-## Support the Project
-
-If you'd like to support the project, you can find details on how to donate in the [DONATE.md](DONATE.md) file.
+- 遇到任何 Bug 或有功能建议，欢迎在 [GitHub Issues](https://github.com/Heccdod/km-download-manager/issues) 提交反馈。
+- 本项目基于 [amir1376/ab-download-manager](https://github.com/amir1376/ab-download-manager) 开发，遵循 [Apache-2.0 License](./LICENSE) 开源协议，感谢原作者及所有开源贡献者的卓越工作。
