@@ -143,6 +143,7 @@ class DesktopSettingsComponent(
                             CommonSettings.browserIntegrationPort(appRepository),
                             CommonSettings.apiAuthEnabled(appRepository),
                             CommonSettings.apiAuthKey(appRepository),
+                            DesktopSettings.silentDownloadNotificationOnly(appSettings),
                         )
                     )
                 )

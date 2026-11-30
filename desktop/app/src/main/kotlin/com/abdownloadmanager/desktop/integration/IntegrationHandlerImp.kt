@@ -31,16 +31,22 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
     ) {
         val list = request.items
         val options = request.options
+        val notifyOnlyEnabled = appComponent.appSettings.silentDownloadNotificationOnly.value
         appComponent.externalCredentialComingIntoApp(
             list.map {
                 convertToDownloadSystemCredentials(it)
             },
             options = ImportOptions(
-                silentImport = if (options.silentAdd) {
-                    SilentImportOptions(
-                        silentDownload = options.silentStart
+                silentImport = when {
+                    notifyOnlyEnabled -> SilentImportOptions(
+                        silentDownload = true,
+                        notifyOnlyToast = true,
                     )
-                } else null
+                    options.silentAdd -> SilentImportOptions(
+                        silentDownload = options.silentStart,
+                    )
+                    else -> null
+                }
             )
         )
     }

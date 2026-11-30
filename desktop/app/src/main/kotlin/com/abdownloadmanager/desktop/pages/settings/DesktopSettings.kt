@@ -49,6 +49,17 @@ object DesktopSettings {
         )
     }
 
+    fun silentDownloadNotificationOnly(appSettings: AppSettingsStorage): BooleanConfigurable {
+        return BooleanConfigurable(
+            title = Res.string.settings_silent_download_notification_only.asStringSource(),
+            description = Res.string.settings_silent_download_notification_only_description.asStringSource(),
+            backedBy = appSettings.silentDownloadNotificationOnly,
+            describe = {
+                it.asToggledStringSource()
+            },
+        )
+    }
+
     fun fontConfig(
         fontManager: FontManager,
         scope: CoroutineScope,

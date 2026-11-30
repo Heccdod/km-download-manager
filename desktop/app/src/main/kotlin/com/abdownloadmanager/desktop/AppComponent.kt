@@ -336,10 +336,23 @@ class AppComponent(
                         },
                         categoryDialogManager = this,
                         onRequestDownload = { item, categoryId ->
-                            startNewDownload(
+                            val isNotifyOnly = config.importOptions.silentImport?.notifyOnlyToast == true
+                            val deferred = startNewDownload(
                                 item = item,
                                 categoryId = categoryId,
+                                suppressProgressDialog = isNotifyOnly,
                             )
+                            if (isNotifyOnly) {
+                                scope.launch {
+                                    runCatching { deferred.await() }.onSuccess { downloadId ->
+                                        showSilentDownloadToast(
+                                            downloadId = downloadId,
+                                            fileName = item.downloadItem.name,
+                                            downloadUrl = item.downloadItem.link,
+                                        )
+                                    }
+                                }
+                            }
                         },
                         openExistingDownload = {
                             openDownloadDialog(it)
@@ -577,6 +590,38 @@ class AppComponent(
         )
     }
 
+    private val _silentDownloadToasts = MutableStateFlow<List<SilentDownloadToastItem>>(emptyList())
+    val silentDownloadToasts: StateFlow<List<SilentDownloadToastItem>> = _silentDownloadToasts.asStateFlow()
+    private val suppressAutoProgressDialogIds = java.util.Collections.synchronizedSet(HashSet<Long>())
+
+    fun showSilentDownloadToast(
+        downloadId: Long,
+        fileName: String,
+        downloadUrl: String,
+    ) {
+        beep(NotificationType.Info)
+        val toast = SilentDownloadToastItem(
+            downloadId = downloadId,
+            fileName = fileName,
+            downloadUrl = downloadUrl,
+        )
+        _silentDownloadToasts.update { current ->
+            (current + toast).takeLast(4)
+        }
+    }
+
+    fun dismissSilentDownloadToast(toastId: String) {
+        _silentDownloadToasts.update { current ->
+            current.filterNot { it.toastId == toastId }
+        }
+    }
+
+    fun onClickSilentDownloadToast(toast: SilentDownloadToastItem) {
+        dismissSilentDownloadToast(toast.toastId)
+        openDownloadDialog(toast.downloadId)
+        ir.amirab.util.desktop.PlatformAppActivator.active()
+    }
+
     init {
         downloadSystem
             .downloadEvents
@@ -647,7 +692,8 @@ class AppComponent(
         }
         if (it is DownloadManagerEvents.OnJobStarting) {
             val isFirstAttempt = it.context[ResumingInfo]?.isFirstAttempt ?: true
-            if (isFirstAttempt && appSettings.showDownloadProgressDialog.value) {
+            val suppressed = suppressAutoProgressDialogIds.remove(it.downloadItem.id)
+            if (isFirstAttempt && !suppressed && appSettings.showDownloadProgressDialog.value) {
                 openDownloadDialog(it.downloadItem.id)
             }
         }
@@ -1033,6 +1079,7 @@ class AppComponent(
     fun startNewDownload(
         item: NewDownloadItemProps,
         categoryId: Long?,
+        suppressProgressDialog: Boolean = false,
     ): Deferred<Long> {
         return scope.launchWithDeferred {
             downloadSystem.addDownload(
@@ -1040,6 +1087,9 @@ class AppComponent(
                 queueId = DefaultQueueInfo.ID,
                 categoryId = categoryId,
             ).also {
+                if (suppressProgressDialog) {
+                    suppressAutoProgressDialogIds.add(it)
+                }
                 downloadSystem.userManualResume(it)
             }
         }
@@ -1352,4 +1402,12 @@ interface PowerActionManager {
 
     fun dismissPowerAction()
 }
+
+data class SilentDownloadToastItem(
+    val toastId: String = java.util.UUID.randomUUID().toString(),
+    val downloadId: Long,
+    val fileName: String,
+    val downloadUrl: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
 

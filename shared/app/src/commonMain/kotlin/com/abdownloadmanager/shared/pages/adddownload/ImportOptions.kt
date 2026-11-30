@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class SilentImportOptions(
     val silentDownload: Boolean,
+    val notifyOnlyToast: Boolean = false,
 )
 
 @Serializable
