@@ -55,7 +55,7 @@ class NativeMessaging(
         }
     }
     fun installManifests() {
-        val overrideExecFile = System.getenv("AB_DOWNLOAD_MANAGER_NATIVE_MESSAGING_EXEC")?.takeIf { it.isNotBlank() }
+        val overrideExecFile = System.getenv("KM_DOWNLOAD_MANAGER_NATIVE_MESSAGING_EXEC")?.takeIf { it.isNotBlank() }
         // Allow overriding the native messaging executable path via an environment variable.
         // Enabling native messaging to work in environments where the default path is inaccessible.
         val execFile = overrideExecFile ?: AppInfo.nativeMessagingExeFile ?: return

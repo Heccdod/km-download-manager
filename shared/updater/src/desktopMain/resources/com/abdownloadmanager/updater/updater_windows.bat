@@ -1,8 +1,8 @@
 @echo off
 
-set APP_NAME=ABDownloadManager
-set NATIVE_MESSAGING_HOST_NAME=ABDownloadManagerNativeMessagingHost
-set CLI_NAME=ABDownloadManagerCli
+set APP_NAME=KMDownloadManager
+set NATIVE_MESSAGING_HOST_NAME=KMDownloadManagerNativeMessagingHost
+set CLI_NAME=KMDownloadManagerCli
 
 call :main "%1" "%2"
 goto :eof

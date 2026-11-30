@@ -9,9 +9,9 @@ import okio.Path.Companion.toOkioPath
 import java.io.File
 
 object FileNameConstants {
-    const val mainApp = "ABDownloadManager"
-    const val cliApp = "ABDownloadManagerCli"
-    const val nativeMessagingHost = "ABDownloadManagerNativeMessagingHost"
+    const val mainApp = "KMDownloadManager"
+    const val cliApp = "KMDownloadManagerCli"
+    const val nativeMessagingHost = "KMDownloadManagerNativeMessagingHost"
 }
 
 object AppInfo {

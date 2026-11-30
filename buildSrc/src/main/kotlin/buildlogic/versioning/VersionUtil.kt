@@ -26,14 +26,14 @@ fun Project.getAppName(): String {
 }
 
 fun Project.getPrettifiedAppName(): String {
-    return "AB Download Manager"
+    return "KM Download Manager"
 }
 fun Project.getAppDataDirName(): String {
-    return ".abdm"
+    return ".kmdm"
 }
 
 fun Project.getApplicationPackageName(): String {
-    return "com.abdownloadmanager"
+    return "com.kmdownloadmanager"
 }
 
 fun Project.getAppVersionStringForPackaging(targetFormat: TargetFormat? = null): String {

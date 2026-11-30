@@ -108,13 +108,13 @@ buildConfig {
     buildConfigField(
         "PROJECT_WEBSITE",
         provider {
-            "https://abdownloadmanager.com"
+            "https://github.com/Heccdod/km-download-manager"
         }
     )
     buildConfigField(
         "PROJECT_SOURCE_CODE",
         provider {
-            "https://github.com/amir1376/ab-download-manager"
+            "https://github.com/Heccdod/km-download-manager"
         }
     )
     buildConfigField(
@@ -126,13 +126,13 @@ buildConfig {
     buildConfigField(
         "PROJECT_GITHUB_OWNER",
         provider {
-            "amir1376"
+            "Heccdod"
         }
     )
     buildConfigField(
         "PROJECT_GITHUB_REPO",
         provider {
-            "ab-download-manager"
+            "km-download-manager"
         }
     )
     buildConfigField(
@@ -144,19 +144,19 @@ buildConfig {
     buildConfigField(
         "INTEGRATION_CHROME_LINK",
         provider {
-            "https://chromewebstore.google.com/detail/ab-download-manager-brows/bbobopahenonfdgjgaleledndnnfhooj"
+            "https://github.com/Heccdod/km-download-manager-browser-integration/releases"
         }
     )
     buildConfigField(
         "INTEGRATION_FIREFOX_LINK",
         provider {
-            "https://addons.mozilla.org/en-US/firefox/addon/ab-download-manager/"
+            "https://github.com/Heccdod/km-download-manager-browser-integration/releases"
         }
     )
     buildConfigField(
         "INTEGRATION_FIREFOX_EXTENSION_ID",
         provider {
-            "firefox-integration@abdownloadmanager.com"
+            "firefox-integration@kmdownloadmanager.local"
         }
     )
     buildConfigField(

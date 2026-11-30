@@ -1,6 +1,6 @@
-APP_NAME="ABDownloadManager"
-NATIVE_MESSAGING_HOST_NAME="ABDownloadManagerNativeMessagingHost"
-CLI_NAME="ABDownloadManagerCli"
+APP_NAME="KMDownloadManager"
+NATIVE_MESSAGING_HOST_NAME="KMDownloadManagerNativeMessagingHost"
+CLI_NAME="KMDownloadManagerCli"
 
 awaitTermination(){
   local processName="${1:?}"
