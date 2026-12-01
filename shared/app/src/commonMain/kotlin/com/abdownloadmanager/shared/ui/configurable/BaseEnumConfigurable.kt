@@ -13,12 +13,13 @@ abstract class BaseEnumConfigurable<T>(
     val valueToString: (T) -> List<String>,
     enabled: StateFlow<Boolean> = DefaultEnabledValue,
     visible: StateFlow<Boolean> = DefaultVisibleValue,
+    val possibleValuesFlow: StateFlow<List<T>>? = null,
 ) : Configurable<T>(
     title = title,
     description = description,
     backedBy = backedBy,
     validate = {
-        it in possibleValues
+        it in (possibleValuesFlow?.value ?: possibleValues)
     },
     describe = describe,
     enabled = enabled,

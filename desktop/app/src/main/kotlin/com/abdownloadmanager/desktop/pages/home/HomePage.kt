@@ -324,17 +324,25 @@ fun HomePage(component: HomeComponent) {
                 }
                 Column(Modifier.weight(1f)) {
                     val toolbarColoredIcons by component.toolbarColoredIcons.collectAsState()
+                    val toolbarColorOverrides by component.toolbarColorOverrides.collectAsState()
+                    val toolbarIconOverrides by component.toolbarIconOverrides.collectAsState()
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Spacer(Modifier.size(4.dp))
-                        AddUrlButton(colored = toolbarColoredIcons) {
+                        AddUrlButton(
+                            colored = toolbarColoredIcons,
+                            accentColor = toolbarColorOverrides[ToolbarActionId.NEW_DOWNLOAD],
+                            customIcon = toolbarIconOverrides[ToolbarActionId.NEW_DOWNLOAD],
+                        ) {
                             component.requestEnterNewURL()
                         }
                         Actions(
                             entries = component.headerActionEntries,
                             showLabels = component.showLabels.collectAsState().value,
                             coloredIcons = toolbarColoredIcons,
+                            colorOverrides = toolbarColorOverrides,
+                            iconOverrides = toolbarIconOverrides,
                         )
                     }
                     var lastSelected by remember { mutableStateOf(null as Long?) }

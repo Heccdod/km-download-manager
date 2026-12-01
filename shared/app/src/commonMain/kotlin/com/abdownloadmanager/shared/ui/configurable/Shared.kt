@@ -91,6 +91,8 @@ fun <T> RenderSpinner(
     modifier: Modifier,
     enabled: Boolean = true,
     valueToString: (T) -> List<String> = ::defaultValueToString,
+    itemTrailingContent: (@Composable (T, dismiss: () -> Unit) -> Unit)? = null,
+    footerContent: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 //    minWidth:Dp,
     render: @Composable (T) -> Unit,
 ) {
@@ -173,92 +175,110 @@ fun <T> RenderSpinner(
                         itemToBeIndicated = -1
                     }
                 }
-                Box {
-                    val scrollState = rememberScrollState()
-                    Column(
-                        Modifier
-                            .clip(shape)
-                            .width(IntrinsicSize.Max)
-                            .widthIn(widthForPopup)
-                            .heightIn(max = 360.dp)
-                            .onSearch { searchText ->
-                                val itemIndex = possibleValues
-                                    .indexOfFirst { value ->
-                                        valueToString(value).any { string ->
-                                            string.startsWith(
-                                                searchText,
-                                                ignoreCase = true,
-                                            )
-                                        }
-                                    }
-                                if (itemIndex == -1) {
-                                    return@onSearch
-                                }
-                                val position = possibleValuePositions[itemIndex]?.roundToInt()
-                                coroutineScope.launch {
-                                    position?.let {
-                                        scrollState.scrollTo(it)
-                                        itemToBeIndicated = itemIndex
-                                    }
-                                }
-                            }
-                            .focusRequester(focusRequester)
-                            .focusable()
-                            .background(myColors.surface)
-                            .border(borderWidth, borderColor, shape)
-                            .padding(borderWidth)
-                            .clip(shape)
-                            .verticalScroll(scrollState)
-                    ) {
-                        WithContentColor(myColors.onSurface) {
-                            for ((index, p) in possibleValues.withIndex()) {
-                                key(p) {
-                                    val isIndicating = itemToBeIndicated == index
-                                    Row(
-                                        modifier = Modifier
-                                            .onGloballyPositioned {
-                                                possibleValuePositions[index] = it.positionInParent().y
-                                            }
-                                            .ifThen(isIndicating) {
-                                                background(
-                                                    myColors.onBackground / 0.05f
-                                                )
-                                            }
-                                            .heightIn(mySpacings.thumbSize)
-                                            .clickable(onClick = {
-                                                isOpen = false
-                                                onSelect(p)
-                                            }),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        val selected = p == value
-                                        WithContentAlpha(if (selected) 1f else 0.75f) {
-                                            Box(
-                                                Modifier
-                                                    .weight(1f)
-                                                    .padding(vertical = verticalPadding)
-                                                    .padding(horizontal = horizontalPadding)
-                                            ) {
-                                                render(p)
-                                            }
-                                        }
-                                        Spacer(
-                                            Modifier.width(borderWidth)
+                val scrollState = rememberScrollState()
+                Column(
+                    Modifier
+                        .clip(shape)
+                        .width(IntrinsicSize.Max)
+                        .widthIn(widthForPopup)
+                        .heightIn(max = 360.dp)
+                        .onSearch { searchText ->
+                            val itemIndex = possibleValues
+                                .indexOfFirst { value ->
+                                    valueToString(value).any { string ->
+                                        string.startsWith(
+                                            searchText,
+                                            ignoreCase = true,
                                         )
-                                        if (selected) {
-                                            MyIcon(MyIcons.check, null, Modifier.padding(4.dp).size(mySpacings.iconSize))
-                                        }
                                     }
+                                }
+                            if (itemIndex == -1) {
+                                return@onSearch
+                            }
+                            val position = possibleValuePositions[itemIndex]?.roundToInt()
+                            coroutineScope.launch {
+                                position?.let {
+                                    scrollState.scrollTo(it)
+                                    itemToBeIndicated = itemIndex
                                 }
                             }
                         }
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .background(myColors.surface)
+                        .border(borderWidth, borderColor, shape)
+                        .padding(borderWidth)
+                        .clip(shape)
+                ) {
+                    WithContentColor(myColors.onSurface) {
+                        Box(Modifier.weight(1f, fill = false)) {
+                            Column(
+                                Modifier
+                                    .widthIn(min = widthForPopup)
+                                    .fillMaxWidth()
+                                    .verticalScroll(scrollState)
+                            ) {
+                                for ((index, p) in possibleValues.withIndex()) {
+                                    key(p) {
+                                        val isIndicating = itemToBeIndicated == index
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onGloballyPositioned {
+                                                    possibleValuePositions[index] = it.positionInParent().y
+                                                }
+                                                .ifThen(isIndicating) {
+                                                    background(
+                                                        myColors.onBackground / 0.05f
+                                                    )
+                                                }
+                                                .heightIn(mySpacings.thumbSize)
+                                                .clickable(onClick = {
+                                                    isOpen = false
+                                                    onSelect(p)
+                                                }),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val selected = p == value
+                                            WithContentAlpha(if (selected) 1f else 0.75f) {
+                                                Box(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .padding(vertical = verticalPadding)
+                                                        .padding(horizontal = horizontalPadding)
+                                                ) {
+                                                    render(p)
+                                                }
+                                            }
+                                            if (itemTrailingContent != null) {
+                                                itemTrailingContent(p) { isOpen = false }
+                                            }
+                                            Spacer(
+                                                Modifier.width(borderWidth)
+                                            )
+                                            if (selected) {
+                                                MyIcon(MyIcons.check, null, Modifier.padding(4.dp).size(mySpacings.iconSize))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            MultiplatformVerticalScrollbar(
+                                rememberScrollbarAdapter(scrollState),
+                                modifier = Modifier
+                                    .matchParentSize().wrapContentWidth(Alignment.End)
+                            )
+                        }
+                        if (footerContent != null) {
+                            Spacer(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(borderWidth)
+                                    .background(myColors.onBackground / 10)
+                            )
+                            footerContent { isOpen = false }
+                        }
                     }
-                    MultiplatformVerticalScrollbar(
-                        rememberScrollbarAdapter(scrollState),
-                        modifier = Modifier
-                            .padding(vertical = borderWidth)
-                            .matchParentSize().wrapContentWidth(Alignment.End)
-                    )
                 }
             }
         }

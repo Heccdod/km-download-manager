@@ -19,7 +19,10 @@ import com.abdownloadmanager.desktop.actions.onevennts.DesktopOnDownloadCompleti
 import com.abdownloadmanager.desktop.actions.onevennts.DesktopOnQueueEventActionProvider
 import com.abdownloadmanager.desktop.integration.IntegrationHandlerImp
 import com.abdownloadmanager.desktop.pages.category.DesktopCategoryDialogManager
+import com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager
+import com.abdownloadmanager.desktop.pages.appearance.JsonFileAppearanceCustomizationPersistence
 import com.abdownloadmanager.desktop.pages.settings.FontManager
+import com.abdownloadmanager.shared.ui.theme.CustomThemePersistence
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import ir.amirab.downloader.queue.QueueManager
 import com.abdownloadmanager.desktop.repository.AppRepository
@@ -567,8 +570,27 @@ val appModule = module {
         bind<BaseAppRepository>()
         bind<SizeAndSpeedUnitProvider>()
     }
+    single<CustomThemePersistence> {
+        val definedPaths = get<DesktopDefinedPaths>()
+        JsonFileCustomThemePersistence(
+            file = definedPaths.customThemesFile.toFile(),
+            json = get(),
+        )
+    }
     single {
-        ThemeManager(get(), get(), get())
+        ThemeManager(get(), get(), get(), get())
+    }
+    single {
+        val definedPaths = get<DesktopDefinedPaths>()
+        DesktopAppearanceManager(
+            scope = get(),
+            paths = definedPaths,
+            persistence = JsonFileAppearanceCustomizationPersistence(
+                file = definedPaths.appearanceCustomizationFile.toFile(),
+                json = get(),
+            ),
+            appSettings = get(),
+        )
     }
     single {
         FontManager(get())

@@ -94,6 +94,7 @@ class HomeComponent(
     KoinComponent {
     private val pageStorage: PageStatesStorage by inject()
     private val appSettings: AppSettingsStorage by inject()
+    val appearanceManager: com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager by inject()
     private val updateManager: UpdateManager by inject()
     private val appVersionTracker: AppVersionTracker by inject()
     val mergeTopBarWithTitleBar = appSettings.mergeTopBarWithTitleBar
@@ -433,6 +434,8 @@ class HomeComponent(
     }
     val showLabels = appSettings.showIconLabels
     val toolbarColoredIcons = appSettings.toolbarColoredIcons
+    val toolbarColorOverrides = appearanceManager.toolbarColorOverrides
+    val toolbarIconOverrides = appearanceManager.toolbarIconOverrides
     val headerActionEntries: List<ToolbarEntry> = listOf(
         ToolbarEntry.Separator,
         ToolbarEntry.Action(ToolbarActionId.RESUME, downloadActions.resumeAction),

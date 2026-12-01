@@ -50,6 +50,8 @@ fun Actions(
     entries: List<ToolbarEntry>,
     showLabels: Boolean,
     coloredIcons: Boolean,
+    colorOverrides: Map<ToolbarActionId, Color> = emptyMap(),
+    iconOverrides: Map<ToolbarActionId, IconSource> = emptyMap(),
 ) {
     val scrollState = rememberScrollState()
     Column {
@@ -73,13 +75,19 @@ fun Actions(
                     }
 
                     is ToolbarEntry.Action -> {
-                        val accentColor = if (coloredIcons) entry.id.defaultAccentColor else null
+                        val accentColor = if (coloredIcons) {
+                            colorOverrides[entry.id] ?: entry.id.defaultAccentColor
+                        } else {
+                            null
+                        }
+                        val customIcon = iconOverrides[entry.id]
                         when (val a = entry.item) {
                             is MenuItem.SingleItem -> {
                                 ActionButton(
                                     action = a,
                                     showLabels = showLabels,
                                     accentColor = accentColor,
+                                    customIcon = customIcon,
                                 )
                             }
 
@@ -88,6 +96,7 @@ fun Actions(
                                     action = a,
                                     showLabels = showLabels,
                                     accentColor = accentColor,
+                                    customIcon = customIcon,
                                 )
                             }
 
@@ -115,12 +124,13 @@ private fun ActionButton(
     action: MenuItem.SingleItem,
     showLabels: Boolean,
     accentColor: Color?,
+    customIcon: IconSource? = null,
 ) {
     val enabled by action.isEnabled.collectAsState()
     Column(modifier) {
         ActionIconWithLabel(
             title = action.title.collectAsState().value,
-            icon = action.icon.collectAsState().value,
+            icon = customIcon ?: action.icon.collectAsState().value,
             showLabels = showLabels,
             accentColor = accentColor,
             onClick = {
@@ -137,13 +147,14 @@ private fun GroupActionButton(
     action: MenuItem.SubMenu,
     showLabels: Boolean,
     accentColor: Color?,
+    customIcon: IconSource? = null,
 ) {
     val enabled by action.isEnabled.collectAsState()
     var showSubMenu by remember { mutableStateOf(false) }
     Column(modifier) {
         ActionIconWithLabel(
             title = action.title.collectAsState().value,
-            icon = action.icon.collectAsState().value,
+            icon = customIcon ?: action.icon.collectAsState().value,
             showLabels = showLabels,
             accentColor = accentColor,
             onClick = {
@@ -194,7 +205,7 @@ private fun ActionIconWithLabel(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .ifThen(accentColor != null) {
-                                    background(accentColor!!.copy(alpha = badgeBgAlpha))
+                                    background(accentColor?.copy(alpha = badgeBgAlpha) ?: Color.Transparent)
                                 }
                                 .padding(
                                     horizontal = if (showLabels) 8.dp else 7.dp,

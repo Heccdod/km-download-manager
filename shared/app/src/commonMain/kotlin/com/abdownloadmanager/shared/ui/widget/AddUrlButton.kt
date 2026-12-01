@@ -20,18 +20,21 @@ import androidx.compose.ui.unit.dp
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.util.div
 import com.abdownloadmanager.shared.util.ui.theme.myShapes
+import ir.amirab.util.compose.IconSource
 import ir.amirab.util.compose.resources.myStringResource
 
 @Composable
 fun AddUrlButton(
     modifier: Modifier = Modifier,
     colored: Boolean = true,
+    accentColor: Color? = null,
+    customIcon: IconSource? = null,
     onClick: () -> Unit,
 ) {
     val shape = myShapes.defaultRounded
-    val addUrlIcon = MyIcons.link
+    val addUrlIcon = customIcon ?: MyIcons.link
     val downloadIcon = MyIcons.download
-    val accent = Color(0xFF0EA5E9)
+    val accent = accentColor ?: Color(0xFF0EA5E9)
     val bgColor = if (colored) {
         accent.copy(alpha = if (myColors.isLight) 0.10f else 0.14f)
     } else {

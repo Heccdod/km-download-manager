@@ -4,12 +4,17 @@ import com.abdownloadmanager.desktop.window.custom.CustomWindow
 import com.abdownloadmanager.shared.util.mvi.HandleEffects
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.v2.WindowBoundsProvider
 import androidx.compose.ui.window.v2.WindowPositionProvider
 import androidx.compose.ui.window.v2.WindowSizeProvider
 import androidx.compose.ui.window.v2.rememberWindowState
 import com.abdownloadmanager.desktop.AppComponent
+import com.abdownloadmanager.desktop.pages.appearance.BackgroundCustomizeDialog
+import com.abdownloadmanager.desktop.pages.appearance.ThemeEditorDialog
+import com.abdownloadmanager.desktop.pages.appearance.ToolbarCustomizeDialog
 import com.abdownloadmanager.desktop.ui.util.rememberMyFilePickerLauncher
 import com.abdownloadmanager.desktop.window.custom.isMinimizedOrNull
 import com.abdownloadmanager.desktop.window.custom.placementOrNull
@@ -86,7 +91,25 @@ private fun SettingWindow(
             }
         }
 //        Spacer(Modifier.fillMaxWidth().height(1.dp).background(myColors.surface))
+        val themeEditorState by settingsComponent.themeEditorState.collectAsState()
+        val showBgCustomize by settingsComponent.showBackgroundCustomizeDialog.collectAsState()
+        val showToolbarCustomize by settingsComponent.showToolbarCustomizeDialog.collectAsState()
         SettingsPage(settingsComponent, onRequestCloseWindow)
         DownloadFolderMigrationDialog(settingsComponent)
+        ThemeEditorDialog(
+            state = themeEditorState,
+            themeManager = settingsComponent.themeManager,
+            onDismiss = settingsComponent::closeThemeEditor,
+        )
+        BackgroundCustomizeDialog(
+            visible = showBgCustomize,
+            appearanceManager = settingsComponent.appearanceManager,
+            onDismiss = settingsComponent::closeBackgroundCustomizeDialog,
+        )
+        ToolbarCustomizeDialog(
+            visible = showToolbarCustomize,
+            appearanceManager = settingsComponent.appearanceManager,
+            onDismiss = settingsComponent::closeToolbarCustomizeDialog,
+        )
     }
 }

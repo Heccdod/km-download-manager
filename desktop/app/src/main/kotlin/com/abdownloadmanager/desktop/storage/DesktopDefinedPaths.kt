@@ -11,6 +11,10 @@ class DesktopDefinedPaths(
 ) {
     val pageStatesStorageFile: Path = configDir.resolve("pageStatesStorage.json")
     val renderApiFile: Path = optionsDir.resolve("renderApi.txt")
+    val customThemesFile: Path = optionsDir.resolve("customThemes.json")
+    val appearanceCustomizationFile: Path = optionsDir.resolve("appearanceCustomization.json")
+    val customBackgroundsDir: Path = configDir.resolve("custom_backgrounds")
+    val customIconsDir: Path = configDir.resolve("custom_icons")
 
     // optional read only properties file
     val appPropertiesFile = configDir.resolve("app.properties")

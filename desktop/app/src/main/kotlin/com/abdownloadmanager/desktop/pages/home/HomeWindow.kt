@@ -1,7 +1,15 @@
 package com.abdownloadmanager.desktop.pages.home
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
@@ -10,6 +18,7 @@ import androidx.compose.ui.window.v2.WindowPositionProvider
 import androidx.compose.ui.window.v2.WindowSizeProvider
 import androidx.compose.ui.window.v2.rememberWindowState
 import com.abdownloadmanager.desktop.AppComponent
+import com.abdownloadmanager.desktop.pages.appearance.BackgroundMode
 import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.desktop.window.custom.CustomWindow
 import com.abdownloadmanager.desktop.window.custom.isMinimizedOrNull
@@ -17,9 +26,12 @@ import com.abdownloadmanager.desktop.window.custom.placementOrNull
 import com.abdownloadmanager.desktop.window.custom.rememberWindowController
 import com.abdownloadmanager.desktop.window.custom.sizeOrNull
 import com.abdownloadmanager.shared.util.LocalShortCutManager
+import com.abdownloadmanager.shared.util.div
 import com.abdownloadmanager.shared.util.mvi.HandleEffects
 import com.abdownloadmanager.shared.util.rememberChild
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
+import com.abdownloadmanager.shared.util.ui.myColors
+import ir.amirab.util.ifThen
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -58,6 +70,8 @@ private fun HomeWindow(
         AppInfo.displayName,
         windowIcon.rememberPainter(),
     )
+    val appearanceConfig by homeComponent.appearanceManager.config.collectAsState()
+    val backgroundBitmap by homeComponent.appearanceManager.currentBackgroundBitmap.collectAsState()
 
     CompositionLocalProvider(
         LocalShortCutManager provides homeComponent.shortcutManager
@@ -70,6 +84,29 @@ private fun HomeWindow(
                 homeComponent.shortcutManager.handle(it)
             },
             minSize = DpSize(400.dp, 400.dp),
+            backgroundLayer = {
+                val bmp = backgroundBitmap
+                if (appearanceConfig.backgroundMode != BackgroundMode.NONE && bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .ifThen(appearanceConfig.backgroundBlurRadiusDp > 0f) {
+                                blur(appearanceConfig.backgroundBlurRadiusDp.dp)
+                            }
+                            .alpha(appearanceConfig.backgroundOpacity),
+                    )
+                    if (appearanceConfig.backgroundReadabilityOverlay > 0f) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(myColors.background / appearanceConfig.backgroundReadabilityOverlay)
+                        )
+                    }
+                }
+            },
         ) {
             LaunchedEffect(windowState.sizeOrNull) {
                 if (windowState.isMinimizedOrNull == false && windowState.placementOrNull == WindowPlacement.Floating) {

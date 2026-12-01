@@ -18,6 +18,9 @@ class ThemeConfigurable(
     },
     enabled: StateFlow<Boolean> = DefaultEnabledValue,
     visible: StateFlow<Boolean> = DefaultVisibleValue,
+    possibleValuesFlow: StateFlow<List<ThemeInfo>> = MutableStateFlow(possibleValues),
+    val onEditTheme: ((ThemeInfo) -> Unit)? = null,
+    val onCreateCustomTheme: (() -> Unit)? = null,
 ) : BaseEnumConfigurable<ThemeInfo>(
     title = title,
     description = description,
@@ -27,9 +30,9 @@ class ThemeConfigurable(
     valueToString = valueToString,
     enabled = enabled,
     visible = visible,
+    possibleValuesFlow = possibleValuesFlow,
 ) {
     object Key : Configurable.Key
 
     override fun getKey() = Key
 }
-

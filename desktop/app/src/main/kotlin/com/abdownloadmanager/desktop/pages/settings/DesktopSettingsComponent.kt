@@ -3,6 +3,8 @@ package com.abdownloadmanager.desktop.pages.settings
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.abdownloadmanager.UpdateCheckStatus
+import com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager
+import com.abdownloadmanager.desktop.pages.appearance.ThemeEditorUiState
 import com.abdownloadmanager.desktop.pages.settings.SettingSection.*
 import com.abdownloadmanager.desktop.repository.AppRepository
 import com.abdownloadmanager.desktop.storage.AppSettingsStorage
@@ -16,6 +18,7 @@ import com.abdownloadmanager.shared.settings.BaseSettingsComponent
 import com.abdownloadmanager.shared.settings.CommonSettings
 import com.abdownloadmanager.shared.storage.impl.DNSStorage
 import com.abdownloadmanager.shared.ui.configurable.ConfigurableGroup
+import com.abdownloadmanager.shared.ui.theme.ThemeInfo
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationOptions
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationPreview
@@ -75,7 +78,8 @@ class DesktopSettingsComponent(
     private val appRepository by inject<AppRepository>()
     private val proxyManager by inject<ProxyManager>()
     private val dNSStorage by inject<DNSStorage>()
-    private val themeManager by inject<ThemeManager>()
+    val themeManager by inject<ThemeManager>()
+    val appearanceManager by inject<DesktopAppearanceManager>()
     private val languageManager by inject<LanguageManager>()
     private val fontManager by inject<FontManager>()
     private val customRenderApi by inject<CustomRenderApi>()
@@ -87,19 +91,86 @@ class DesktopSettingsComponent(
 
     private val _folderMigrationState = MutableStateFlow<DownloadFolderMigrationUiState?>(null)
     val folderMigrationState = _folderMigrationState.asStateFlow()
+
+    private val _themeEditorState = MutableStateFlow<ThemeEditorUiState?>(null)
+    val themeEditorState = _themeEditorState.asStateFlow()
+
+    private val _showBackgroundCustomizeDialog = MutableStateFlow(false)
+    val showBackgroundCustomizeDialog = _showBackgroundCustomizeDialog.asStateFlow()
+
+    private val _showToolbarCustomizeDialog = MutableStateFlow(false)
+    val showToolbarCustomizeDialog = _showToolbarCustomizeDialog.asStateFlow()
+
+    fun openEditTheme(themeInfo: ThemeInfo) {
+        val colors = themeManager.getThemeById(themeInfo.id) ?: return
+        _themeEditorState.value = ThemeEditorUiState(isCreating = false, sourceTheme = colors)
+    }
+
+    fun openCreateCustomTheme() {
+        _themeEditorState.value = ThemeEditorUiState(
+            isCreating = true,
+            sourceTheme = themeManager.currentThemeColor.value,
+        )
+    }
+
+    fun closeThemeEditor() {
+        _themeEditorState.value = null
+    }
+
+    fun openBackgroundCustomizeDialog() {
+        _showBackgroundCustomizeDialog.value = true
+    }
+
+    fun closeBackgroundCustomizeDialog() {
+        _showBackgroundCustomizeDialog.value = false
+    }
+
+    fun openToolbarCustomizeDialog() {
+        _showToolbarCustomizeDialog.value = true
+    }
+
+    fun closeToolbarCustomizeDialog() {
+        _showToolbarCustomizeDialog.value = false
+    }
+
     private val allConfigs = object : SettingSectionGetter {
         override operator fun get(key: SettingSection): List<ConfigurableGroup> {
             return when (key) {
                 Appearance -> listOf(
                     ConfigurableGroup(
                         groupTitle = MutableStateFlow(Res.string.settings_group_theme.asStringSource()),
-                        mainConfigurable = CommonSettings.themeConfig(themeManager, scope),
+                        mainConfigurable = CommonSettings.themeConfig(
+                            themeManager = themeManager,
+                            scope = scope,
+                            onEditTheme = ::openEditTheme,
+                            onCreateCustomTheme = ::openCreateCustomTheme,
+                        ),
                         nestedVisible = themeManager.currentThemeInfo.mapStateFlow {
                             it.id == ThemeManager.systemThemeInfo.id
                         },
                         nestedConfigurable = listOfNotNull(
-                            CommonSettings.defaultDarkThemeConfig(themeManager, scope),
-                            CommonSettings.defaultLightThemeConfig(themeManager, scope),
+                            CommonSettings.defaultDarkThemeConfig(
+                                themeManager = themeManager,
+                                scope = scope,
+                                onEditTheme = ::openEditTheme,
+                                onCreateCustomTheme = ::openCreateCustomTheme,
+                            ),
+                            CommonSettings.defaultLightThemeConfig(
+                                themeManager = themeManager,
+                                scope = scope,
+                                onEditTheme = ::openEditTheme,
+                                onCreateCustomTheme = ::openCreateCustomTheme,
+                            ),
+                        )
+                    ),
+                    ConfigurableGroup(
+                        nestedConfigurable = listOf(
+                            DesktopSettings.actionItem(
+                                title = Res.string.settings_background_custom.asStringSource(),
+                                description = Res.string.settings_background_custom_description.asStringSource(),
+                                buttonText = Res.string.settings_customize_button.asStringSource(),
+                                onClick = ::openBackgroundCustomizeDialog,
+                            ),
                         )
                     ),
                     ConfigurableGroup(
@@ -114,6 +185,12 @@ class DesktopSettingsComponent(
                         groupTitle = MutableStateFlow(Res.string.settings_group_interface_and_toolbar.asStringSource()),
                         nestedConfigurable = listOfNotNull(
                             DesktopSettings.toolbarColoredIcons(appSettings),
+                            DesktopSettings.actionItem(
+                                title = Res.string.settings_toolbar_custom.asStringSource(),
+                                description = Res.string.settings_toolbar_custom_description.asStringSource(),
+                                buttonText = Res.string.settings_customize_button.asStringSource(),
+                                onClick = ::openToolbarCustomizeDialog,
+                            ),
                             DesktopSettings.useNativeMenuBarConfig(appSettings),
                             DesktopSettings.mergeTopBarWithTitleBarConfig(appSettings),
                             CommonSettings.showIconLabels(appSettings),

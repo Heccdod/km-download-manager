@@ -19,6 +19,7 @@ import com.abdownloadmanager.shared.ui.configurable.item.SoundConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.SizeConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.StringConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.ThemeConfigurable
+import com.abdownloadmanager.shared.ui.theme.ThemeInfo
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import com.abdownloadmanager.shared.util.ApiKeyUtil
 import com.abdownloadmanager.shared.util.EmptyStringSource
@@ -449,6 +450,8 @@ object CommonSettings {
     fun themeConfig(
         themeManager: ThemeManager,
         scope: CoroutineScope,
+        onEditTheme: ((ThemeInfo) -> Unit)? = null,
+        onCreateCustomTheme: (() -> Unit)? = null,
     ): ThemeConfigurable {
         val currentThemeInfo = themeManager.currentThemeInfo
         val themes = themeManager.selectableThemes
@@ -463,6 +466,9 @@ object CommonSettings {
                 scope = scope,
             ),
             possibleValues = themes.value,
+            possibleValuesFlow = themes,
+            onEditTheme = onEditTheme,
+            onCreateCustomTheme = onCreateCustomTheme,
             describe = {
                 it.name
             },
@@ -472,6 +478,8 @@ object CommonSettings {
     fun defaultDarkThemeConfig(
         themeManager: ThemeManager,
         scope: CoroutineScope,
+        onEditTheme: ((ThemeInfo) -> Unit)? = null,
+        onCreateCustomTheme: (() -> Unit)? = null,
     ): ThemeConfigurable {
         val currentDefaultDarkThemeInfo = themeManager.selectedDarkThemeInfo
         val darkThemes = themeManager.selectableDarkThemes
@@ -486,6 +494,9 @@ object CommonSettings {
                 scope = scope,
             ),
             possibleValues = darkThemes.value,
+            possibleValuesFlow = darkThemes,
+            onEditTheme = onEditTheme,
+            onCreateCustomTheme = onCreateCustomTheme,
             describe = {
                 it.name
             },
@@ -495,6 +506,8 @@ object CommonSettings {
     fun defaultLightThemeConfig(
         themeManager: ThemeManager,
         scope: CoroutineScope,
+        onEditTheme: ((ThemeInfo) -> Unit)? = null,
+        onCreateCustomTheme: (() -> Unit)? = null,
     ): ThemeConfigurable {
         val currentDefaultLightThemeInfo = themeManager.selectedLightThemeInfo
         val lightThemes = themeManager.selectableLightThemes
@@ -509,6 +522,9 @@ object CommonSettings {
                 scope = scope,
             ),
             possibleValues = lightThemes.value,
+            possibleValuesFlow = lightThemes,
+            onEditTheme = onEditTheme,
+            onCreateCustomTheme = onCreateCustomTheme,
             describe = {
                 it.name
             },

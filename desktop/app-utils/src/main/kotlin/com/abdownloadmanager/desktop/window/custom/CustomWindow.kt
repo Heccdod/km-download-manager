@@ -70,11 +70,12 @@ private fun FrameWindowScope.CustomWindowFrame(
     isLight: Boolean,
     start: (@Composable () -> Unit)?,
     end: (@Composable () -> Unit)?,
+    backgroundLayer: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
 //    val borderColor = MaterialTheme.colors.surface
     WithContentColor(onBackground) {
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
                 .ifThen(!JBR.isWindowDecorationsSupported()) {
@@ -86,20 +87,23 @@ private fun FrameWindowScope.CustomWindowFrame(
                 }
                 .background(background)
         ) {
-            WithTitleBarDirection {
-                SnapDraggableToolbar(
-                    title = title,
-                    windowIcon = windowIcon,
-                    titlePosition = titlePosition,
-                    start = start,
-                    end = end,
-                    onRequestMinimize = onRequestMinimize,
-                    onRequestClose = onRequestClose,
-                    onRequestToggleMaximize = onRequestToggleMaximize
-                )
-            }
+            backgroundLayer?.invoke(this)
+            Column(Modifier.fillMaxSize()) {
+                WithTitleBarDirection {
+                    SnapDraggableToolbar(
+                        title = title,
+                        windowIcon = windowIcon,
+                        titlePosition = titlePosition,
+                        start = start,
+                        end = end,
+                        onRequestMinimize = onRequestMinimize,
+                        onRequestClose = onRequestClose,
+                        onRequestToggleMaximize = onRequestToggleMaximize
+                    )
+                }
 
-            content()
+                content()
+            }
         }
     }
 }
@@ -366,6 +370,7 @@ fun CustomWindow(
     minSize: DpSize = DpSize.Unspecified,
     maxSize: DpSize = DpSize.Unspecified,
     preventMinimize: Boolean = onRequestMinimize == null,
+    backgroundLayer: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable FrameWindowScope.() -> Unit,
 ) {
     val start = windowController.start
@@ -431,6 +436,7 @@ fun CustomWindow(
                     isLight = isLight,
                     start = start,
                     end = end,
+                    backgroundLayer = backgroundLayer,
                 ) {
                     ResponsiveBox {
                         Box(Modifier.clearFocusOnTap()) {
