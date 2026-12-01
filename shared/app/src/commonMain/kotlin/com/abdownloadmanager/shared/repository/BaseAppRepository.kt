@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 open class BaseAppRepository(
@@ -77,6 +78,15 @@ open class BaseAppRepository(
     val apiAuthEnabled = appSettings.apiAuthEnabled
     val apiAuthKey = appSettings.apiAuthKey
     val trackDeletedFilesOnDisk = appSettings.trackDeletedFilesOnDisk
+    private val skipNextAutoCategorySync = AtomicBoolean(false)
+
+    fun updateDefaultDownloadFolder(newFolder: String, syncCategories: Boolean) {
+        if (saveLocation.value == newFolder) return
+        if (!syncCategories) {
+            skipNextAutoCategorySync.set(true)
+        }
+        saveLocation.value = newFolder
+    }
 
     override val sizeUnit = appSettings.sizeUnit.mapStateFlow {
         it.toConfig()
@@ -119,6 +129,9 @@ open class BaseAppRepository(
             .withPrevious()
             .onEach { (oldDownloadFolder, newDownloadFolder) ->
                 if (oldDownloadFolder == null) {
+                    return@onEach
+                }
+                if (skipNextAutoCategorySync.compareAndSet(true, false)) {
                     return@onEach
                 }
                 categoryManager.updateCategoryFoldersBasedOnDefaultDownloadFolder(

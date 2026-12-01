@@ -92,6 +92,7 @@ import com.abdownloadmanager.updatechecker.GithubUpdateChecker
 import com.abdownloadmanager.updatechecker.UpdateChecker
 import ir.amirab.util.AppVersionTracker
 import com.abdownloadmanager.shared.util.appinfo.PreviousVersion
+import com.abdownloadmanager.shared.util.DownloadFolderMigrationService
 import com.abdownloadmanager.shared.util.autoremove.RemovedDownloadsFromDiskTracker
 import com.abdownloadmanager.shared.util.category.*
 import com.abdownloadmanager.shared.util.di.BaseOKHttpClientQualifier
@@ -331,6 +332,12 @@ val downloadSystemModule = module {
             get(),
             get(),
             get(),
+        )
+    }
+    single {
+        DownloadFolderMigrationService(
+            downloadSystem = get(),
+            categoryManager = get(),
         )
     }
     single {

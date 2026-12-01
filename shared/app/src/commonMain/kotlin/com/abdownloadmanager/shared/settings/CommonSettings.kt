@@ -47,6 +47,8 @@ import ir.amirab.util.flow.createMutableStateFlowFromStateFlow
 import ir.amirab.util.flow.mapStateFlow
 import ir.amirab.util.osfileutil.FileUtils
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 object CommonSettings {
@@ -385,7 +387,11 @@ object CommonSettings {
         )
     }
 
-    fun defaultDownloadFolderConfig(appSettings: BaseAppSettingsStorage): FolderConfigurable {
+    fun defaultDownloadFolderConfig(
+        appSettings: BaseAppSettingsStorage,
+        onCommitChange: ((oldFolder: String, newFolder: String) -> Unit)? = null,
+        resetDraftSignal: StateFlow<Int> = MutableStateFlow(0),
+    ): FolderConfigurable {
         return FolderConfigurable(
             title = Res.string.settings_default_download_folder.asStringSource(),
             description = Res.string.settings_default_download_folder_description.asStringSource(),
@@ -401,7 +407,9 @@ object CommonSettings {
                             folder = it
                         )
                     )
-            }
+            },
+            onCommitChange = onCommitChange,
+            resetDraftSignal = resetDraftSignal,
         )
     }
 

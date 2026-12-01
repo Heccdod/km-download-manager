@@ -44,18 +44,34 @@ object FolderConfigurableRenderer : ConfigurableRenderer<FolderConfigurable> {
     @Composable
     private fun RenderFolderConfig(cfg: FolderConfigurable, configurableUiProps: ConfigurableUiProps) {
         val value by cfg.stateFlow.collectAsState()
+        val resetSignal by cfg.resetDraftSignal.collectAsState()
         val setValue = cfg::set
         val focusManager = LocalFocusManager.current
-        var draftText by remember(value) { mutableStateOf(value) }
+        var draftText by remember(value, resetSignal) { mutableStateOf(value) }
         var hasBeenFocused by remember { mutableStateOf(false) }
         val isValid = remember(draftText) { cfg.validate(draftText.trim()) }
+        val onCommitChange = cfg.onCommitChange
+
+        fun applyCommittedPath(normalized: String) {
+            draftText = normalized
+            if (onCommitChange != null) {
+                val isDifferent = if (PathValidator.isWindowsPlatform()) {
+                    !normalized.equals(value, ignoreCase = true)
+                } else {
+                    normalized != value
+                }
+                if (isDifferent) {
+                    onCommitChange.invoke(value, normalized)
+                }
+            } else {
+                setValue(normalized)
+            }
+        }
 
         fun commitNormalizedIfValid() {
             val trimmed = draftText.trim()
             if (cfg.validate(trimmed)) {
-                val normalized = PathValidator.normalizeAbsolutePath(trimmed) ?: trimmed
-                draftText = normalized
-                setValue(normalized)
+                applyCommittedPath(PathValidator.normalizeAbsolutePath(trimmed) ?: trimmed)
             } else {
                 draftText = value
             }
@@ -70,9 +86,7 @@ object FolderConfigurableRenderer : ConfigurableRenderer<FolderConfigurable> {
             },
         ) { directory ->
             directory?.let {
-                val normalized = PathValidator.normalizeAbsolutePath(it) ?: it
-                draftText = normalized
-                setValue(normalized)
+                applyCommittedPath(PathValidator.normalizeAbsolutePath(it) ?: it)
             }
         }
 
@@ -97,9 +111,11 @@ object FolderConfigurableRenderer : ConfigurableRenderer<FolderConfigurable> {
                     text = draftText,
                     onTextChange = { input ->
                         draftText = input
-                        val trimmed = input.trim()
-                        if (cfg.validate(trimmed)) {
-                            setValue(trimmed)
+                        if (onCommitChange == null) {
+                            val trimmed = input.trim()
+                            if (cfg.validate(trimmed)) {
+                                setValue(trimmed)
+                            }
                         }
                     },
                     borderColor = if (isValid) myColors.onBackground / 0.1f else errorBorderColor,

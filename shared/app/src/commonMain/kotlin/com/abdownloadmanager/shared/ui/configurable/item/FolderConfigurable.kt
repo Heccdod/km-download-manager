@@ -13,6 +13,8 @@ class FolderConfigurable(
     validate: (String) -> Boolean,
     enabled: StateFlow<Boolean> = DefaultEnabledValue,
     visible: StateFlow<Boolean> = DefaultVisibleValue,
+    val onCommitChange: ((oldFolder: String, newFolder: String) -> Unit)? = null,
+    val resetDraftSignal: StateFlow<Int> = MutableStateFlow(0),
 ) : StringConfigurable(
     title = title,
     description = description,

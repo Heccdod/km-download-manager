@@ -22,18 +22,42 @@ fun File.toUpUntil(
 }
 
 fun File.tryAtomicMove(destination: File) {
+    val srcCanonical = runCatching { canonicalFile }.getOrElse { absoluteFile }
+    val dstCanonical = runCatching { destination.canonicalFile }.getOrElse { destination.absoluteFile }
+    if (srcCanonical == dstCanonical) {
+        return
+    }
+    destination.parentFile?.mkdirs()
     val target = destination.toOkioPath()
     val source = toOkioPath()
     try {
-        // this should replace existing target in java.nio file system
-        // however if on some target we have to use java.io we should delete the file first
         FileSystem.SYSTEM.atomicMove(source, target)
-    } catch (e: IOException) {
-        if (!e.message.orEmpty().contains("atomic move")) {
-            throw e
+    } catch (_: IOException) {
+        // 跨卷移动或不支持 atomicMove 时先复制到目标同目录临时文件并校验长度，再替换并删除源文件
+        val tempTarget = File(
+            destination.parentFile,
+            ".${destination.name}.kmdm_move_${System.nanoTime()}.tmp",
+        )
+        val tempOkio = tempTarget.toOkioPath()
+        try {
+            FileSystem.SYSTEM.copy(source, tempOkio)
+            val expectedLength = length()
+            if (tempTarget.length() != expectedLength) {
+                throw IOException("Copied file size mismatch: expected=$expectedLength actual=${tempTarget.length()}")
+            }
+            try {
+                FileSystem.SYSTEM.atomicMove(tempOkio, target)
+            } catch (_: IOException) {
+                FileSystem.SYSTEM.delete(target, mustExist = false)
+                if (!tempTarget.renameTo(destination)) {
+                    FileSystem.SYSTEM.copy(tempOkio, target)
+                    FileSystem.SYSTEM.delete(tempOkio, mustExist = false)
+                }
+            }
+            FileSystem.SYSTEM.delete(source, mustExist = false)
+        } catch (copyError: Throwable) {
+            runCatching { tempTarget.delete() }
+            throw copyError
         }
-        FileSystem.SYSTEM.delete(target, false)
-        FileSystem.SYSTEM.copy(source, target)
-        FileSystem.SYSTEM.delete(source)
     }
 }

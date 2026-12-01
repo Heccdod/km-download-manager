@@ -17,6 +17,12 @@ import com.abdownloadmanager.shared.settings.CommonSettings
 import com.abdownloadmanager.shared.storage.impl.DNSStorage
 import com.abdownloadmanager.shared.ui.configurable.ConfigurableGroup
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
+import com.abdownloadmanager.shared.util.DownloadFolderMigrationOptions
+import com.abdownloadmanager.shared.util.DownloadFolderMigrationPreview
+import com.abdownloadmanager.shared.util.DownloadFolderMigrationProgress
+import com.abdownloadmanager.shared.util.DownloadFolderMigrationResult
+import com.abdownloadmanager.shared.util.DownloadFolderMigrationService
+import com.abdownloadmanager.shared.util.category.CategoryManager
 import com.abdownloadmanager.shared.util.proxy.ProxyManager
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
 import com.arkivanov.decompose.ComponentContext
@@ -26,7 +32,9 @@ import ir.amirab.util.compose.asStringSource
 import ir.amirab.util.compose.localizationmanager.LanguageManager
 import ir.amirab.util.flow.mapStateFlow
 import ir.amirab.util.flow.mapTwoWayStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
@@ -71,6 +79,14 @@ class DesktopSettingsComponent(
     private val languageManager by inject<LanguageManager>()
     private val fontManager by inject<FontManager>()
     private val customRenderApi by inject<CustomRenderApi>()
+    private val folderMigrationService by inject<DownloadFolderMigrationService>()
+    private val categoryManager by inject<CategoryManager>()
+
+    private val _folderDraftResetSignal = MutableStateFlow(0)
+    val folderDraftResetSignal = _folderDraftResetSignal.asStateFlow()
+
+    private val _folderMigrationState = MutableStateFlow<DownloadFolderMigrationUiState?>(null)
+    val folderMigrationState = _folderMigrationState.asStateFlow()
     private val allConfigs = object : SettingSectionGetter {
         override operator fun get(key: SettingSection): List<ConfigurableGroup> {
             return when (key) {
@@ -161,7 +177,11 @@ class DesktopSettingsComponent(
                 DownloadEngine -> listOf(
                     ConfigurableGroup(
                         nestedConfigurable = listOf(
-                            CommonSettings.defaultDownloadFolderConfig(appSettings),
+                            CommonSettings.defaultDownloadFolderConfig(
+                                appSettings = appSettings,
+                                onCommitChange = ::onDefaultDownloadFolderCommit,
+                                resetDraftSignal = folderDraftResetSignal,
+                            ),
                             CommonSettings.useCategoryByDefault(appSettings),
                         )
                     ),
@@ -264,6 +284,85 @@ class DesktopSettingsComponent(
         onRequestInstallLocalUpdate(file)
     }
 
+    fun onDefaultDownloadFolderCommit(oldFolder: String, newFolder: String) {
+        val state = DownloadFolderMigrationUiState(
+            oldFolder = oldFolder,
+            newFolder = newFolder,
+            isInspecting = true,
+        )
+        _folderMigrationState.value = state
+        scope.launch {
+            val preview = runCatching {
+                folderMigrationService.inspect(oldFolder, newFolder)
+            }.getOrNull()
+            _folderMigrationState.update { current ->
+                if (current == null || current.newFolder != newFolder) current
+                else current.copy(preview = preview, isInspecting = false)
+            }
+        }
+    }
+
+    fun updateFolderMigrationOptions(
+        migrateDownloadItems: Boolean? = null,
+        updateCategoryFolders: Boolean? = null,
+        moveUntrackedFiles: Boolean? = null,
+    ) {
+        _folderMigrationState.update { current ->
+            current?.copy(
+                migrateDownloadItems = migrateDownloadItems ?: current.migrateDownloadItems,
+                updateCategoryFolders = updateCategoryFolders ?: current.updateCategoryFolders,
+                moveUntrackedFiles = moveUntrackedFiles ?: current.moveUntrackedFiles,
+            )
+        }
+    }
+
+    fun dismissFolderMigrationDialog() {
+        _folderMigrationState.value = null
+        _folderDraftResetSignal.update { it + 1 }
+    }
+
+    fun applyFolderChangeOnly() {
+        val current = _folderMigrationState.value ?: return
+        if (current.isMigrating) return
+        if (current.updateCategoryFolders) {
+            categoryManager.updateCategoryFoldersBasedOnDefaultDownloadFolder(
+                previousDownloadFolder = current.oldFolder,
+                currentDownloadFolder = current.newFolder,
+            )
+        }
+        appRepository.updateDefaultDownloadFolder(current.newFolder, syncCategories = false)
+        _folderMigrationState.value = null
+        _folderDraftResetSignal.update { it + 1 }
+    }
+
+    fun confirmFolderChangeAndMigrate() {
+        val current = _folderMigrationState.value ?: return
+        if (current.isMigrating || current.isInspecting) return
+        _folderMigrationState.update { it?.copy(isMigrating = true, progress = null) }
+        scope.launch(Dispatchers.IO) {
+            val result = folderMigrationService.migrate(
+                oldFolder = current.oldFolder,
+                newFolder = current.newFolder,
+                options = DownloadFolderMigrationOptions(
+                    migrateDownloadItems = current.migrateDownloadItems,
+                    moveUntrackedFiles = current.moveUntrackedFiles,
+                    updateCategoryFolders = current.updateCategoryFolders,
+                    skipExistingConflicts = true,
+                ),
+                onProgress = { prog ->
+                    _folderMigrationState.update { st -> st?.copy(progress = prog) }
+                },
+            )
+            appRepository.updateDefaultDownloadFolder(current.newFolder, syncCategories = false)
+            _folderMigrationState.update { st ->
+                st?.copy(
+                    isMigrating = false,
+                    result = result,
+                )
+            }
+        }
+    }
+
     fun toFront() {
         sendEffect(Effects.BringToFront)
     }
@@ -318,3 +417,16 @@ class DesktopSettingsComponent(
         data object PickLocalUpdatePackage : Effects
     }
 }
+
+data class DownloadFolderMigrationUiState(
+    val oldFolder: String,
+    val newFolder: String,
+    val preview: DownloadFolderMigrationPreview? = null,
+    val isInspecting: Boolean = false,
+    val migrateDownloadItems: Boolean = true,
+    val updateCategoryFolders: Boolean = true,
+    val moveUntrackedFiles: Boolean = false,
+    val isMigrating: Boolean = false,
+    val progress: DownloadFolderMigrationProgress? = null,
+    val result: DownloadFolderMigrationResult? = null,
+)

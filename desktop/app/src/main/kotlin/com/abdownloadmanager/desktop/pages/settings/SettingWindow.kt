@@ -87,5 +87,6 @@ private fun SettingWindow(
         }
 //        Spacer(Modifier.fillMaxWidth().height(1.dp).background(myColors.surface))
         SettingsPage(settingsComponent, onRequestCloseWindow)
+        DownloadFolderMigrationDialog(settingsComponent)
     }
 }
