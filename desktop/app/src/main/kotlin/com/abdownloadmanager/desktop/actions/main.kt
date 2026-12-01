@@ -103,3 +103,9 @@ val startQueueGroupAction = createStartQueueGroupAction(scope, appComponent.down
 val stopQueueGroupAction = createStopQueueGroupAction(scope, activeQueuesFlow)
 val batchDownloadAction = createOpenBatchDownloadAction(appComponent)
 val openOpenSourceThirdPartyLibraries = createOpenOpenSourceThirdPartyLibrariesPage(appComponent)
+val openAbdmMigrationAction = simpleAction(
+    title = Res.string.migration_menu_action.asStringSource(),
+    icon = MyIcons.refresh,
+) {
+    appComponent.openAbdmMigration()
+}

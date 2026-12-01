@@ -58,6 +58,8 @@ data class AppSettingsModel(
     val useNativeMenuBar: Boolean,
     val useSystemTray: Boolean,
     val silentDownloadNotificationOnly: Boolean,
+    val autoCheckForUpdates: Boolean,
+    val receivePreReleaseUpdates: Boolean,
 ) : IAppSettingsModel {
     companion object {
     }
@@ -72,6 +74,10 @@ val DesktopSettingsSchema = S.typeSafeObject(
         prop(AppSettingsModel::useSystemTray) bind S.boolean().catch(PlatformDefaultSettings.useSystemTray)
         prop(AppSettingsModel::silentDownloadNotificationOnly) bind S.boolean()
             .catch(PlatformDefaultSettings.silentDownloadNotificationOnly)
+        prop(AppSettingsModel::autoCheckForUpdates) bind S.boolean()
+            .catch(PlatformDefaultSettings.autoCheckForUpdates)
+        prop(AppSettingsModel::receivePreReleaseUpdates) bind S.boolean()
+            .catch(PlatformDefaultSettings.receivePreReleaseUpdates)
     },
     factory = {
         PlatformAppSettingsModel(
@@ -119,6 +125,8 @@ val DesktopSettingsSchema = S.typeSafeObject(
             useNativeMenuBar = it[AppSettingsModel::useNativeMenuBar],
             useSystemTray = it[AppSettingsModel::useSystemTray],
             silentDownloadNotificationOnly = it[AppSettingsModel::silentDownloadNotificationOnly],
+            autoCheckForUpdates = it[AppSettingsModel::autoCheckForUpdates],
+            receivePreReleaseUpdates = it[AppSettingsModel::receivePreReleaseUpdates],
         )
     }
 ).asSettingsSchema()

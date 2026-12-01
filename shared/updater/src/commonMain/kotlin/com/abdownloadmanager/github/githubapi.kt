@@ -22,7 +22,13 @@ data class Release(
     @SerialName("body")
     val body: String? = null,
     @SerialName("assets")
-    val assets: List<Asset>,
+    val assets: List<Asset> = emptyList(),
+    @SerialName("draft")
+    val draft: Boolean = false,
+    @SerialName("prerelease")
+    val prerelease: Boolean = false,
+    @SerialName("html_url")
+    val htmlUrl: String = "",
 )
 
 class GithubApi(
@@ -35,21 +41,46 @@ class GithubApi(
     }
 
     suspend fun getLatestReleases(): Release {
+        return getLatestReleaseOrNull()
+            ?: error("No latest stable release found (404)")
+    }
+
+    suspend fun getLatestReleaseOrNull(): Release? {
         val response = client.newCall(
             Request.Builder()
+                .header("Accept", "application/vnd.github+json")
                 .url("https://api.github.com/repos/${owner}/${repo}/releases/latest")
                 .build()
         ).await()
         response.use {
-            if (!response.isSuccessful) {
-                error(response.message)
+            if (response.code == 404) {
+                return null
             }
-            val release = json.decodeFromString<Release>(
-                requireNotNull(response.body) {
-                    "response.body is null"
-                }.string()
-            )
-            return release
+            if (!response.isSuccessful) {
+                error("GitHub API error (${response.code}): ${response.message}")
+            }
+            val bodyText = requireNotNull(response.body) {
+                "response.body is null"
+            }.string()
+            return json.decodeFromString<Release>(bodyText)
+        }
+    }
+
+    suspend fun getReleases(perPage: Int = 20): List<Release> {
+        val response = client.newCall(
+            Request.Builder()
+                .header("Accept", "application/vnd.github+json")
+                .url("https://api.github.com/repos/${owner}/${repo}/releases?per_page=$perPage")
+                .build()
+        ).await()
+        response.use {
+            if (!response.isSuccessful) {
+                error("GitHub API error (${response.code}): ${response.message}")
+            }
+            val bodyText = requireNotNull(response.body) {
+                "response.body is null"
+            }.string()
+            return json.decodeFromString<List<Release>>(bodyText)
         }
     }
 }

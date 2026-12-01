@@ -5,6 +5,7 @@ import androidx.compose.ui.window.application
 import com.abdownloadmanager.desktop.AppArguments
 import com.abdownloadmanager.desktop.AppComponent
 import com.abdownloadmanager.desktop.AppEffects
+import com.abdownloadmanager.desktop.actions.checkForUpdateAction
 import com.abdownloadmanager.desktop.actions.gotoSettingsAction
 import com.abdownloadmanager.desktop.actions.newDownloadFromClipboardAction
 import com.abdownloadmanager.desktop.actions.requestExitAction
@@ -132,6 +133,7 @@ object Ui : KoinComponent {
                 PowerActionAlert(appComponent)
                 PerHostSettingsWindow(appComponent)
                 DownloadErrorDialog(appComponent)
+                com.abdownloadmanager.desktop.pages.migration.ShowAbdmMigrationWindow(appComponent)
                 com.abdownloadmanager.desktop.pages.toast.SilentDownloadToastWindow(appComponent)
             }
         }
@@ -223,6 +225,7 @@ private fun SystemTray(
                 separator()
                 +useSpeedLimiterAction
                 +gotoSettingsAction
+                +checkForUpdateAction
                 separator()
                 +requestExitAction
             }

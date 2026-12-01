@@ -23,5 +23,10 @@ kotlin {
         desktopMain.dependencies {
             implementation(libs.jna.platform)
         }
+        val desktopTest = getByName("desktopTest")
+        desktopTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlin.coroutines.core)
+        }
     }
 }

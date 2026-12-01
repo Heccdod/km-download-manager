@@ -7,4 +7,6 @@ actual object PlatformDefaultSettings : DefaultAppSettings() {
     val useNativeMenuBar: Boolean get() = false
     val useSystemTray: Boolean get() = true
     val silentDownloadNotificationOnly: Boolean get() = false
+    val autoCheckForUpdates: Boolean get() = true
+    val receivePreReleaseUpdates: Boolean get() = false
 }

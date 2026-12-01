@@ -20,6 +20,8 @@ import ir.amirab.util.compose.resources.myStringResource
 fun ShowUpdaterDialog(updaterComponent: UpdateComponent) {
     val showUpdate = updaterComponent.showNewUpdate.collectAsState().value
     val newVersion = updaterComponent.newVersionData.collectAsState().value
+    val isApplyingUpdate = updaterComponent.isApplyingUpdate.collectAsState().value
+    val isUpdateSupported = remember(updaterComponent) { updaterComponent.isUpdateSupported() }
     val closeUpdatePage = {
         updaterComponent.requestClose()
     }
@@ -30,7 +32,7 @@ fun ShowUpdaterDialog(updaterComponent: UpdateComponent) {
             state = rememberWindowState(
                 initialBoundsProvider = WindowBoundsProvider(
                     sizeProvider = WindowSizeProvider.Fixed(
-                        size = DpSize(500.dp, 400.dp).applyUiScale(uiScale),
+                        size = DpSize(540.dp, 440.dp).applyUiScale(uiScale),
                     ),
                     positionProvider = WindowPositionProvider.CenteredOnScreen
                 )
@@ -43,11 +45,12 @@ fun ShowUpdaterDialog(updaterComponent: UpdateComponent) {
             NewUpdatePage(
                 newVersionInfo = newVersion,
                 currentVersion = updaterComponent.currentVersion,
+                isUpdateSupported = isUpdateSupported,
+                isApplyingUpdate = isApplyingUpdate,
                 cancel = closeUpdatePage,
                 update = {
                     updaterComponent.performUpdate()
-                    closeUpdatePage()
-                }
+                },
             )
         }
     }

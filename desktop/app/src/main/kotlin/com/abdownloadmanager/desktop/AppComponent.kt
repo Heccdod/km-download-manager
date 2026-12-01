@@ -9,6 +9,7 @@ import com.abdownloadmanager.desktop.pages.checksum.DesktopFileChecksumComponent
 import com.abdownloadmanager.desktop.pages.editdownload.DesktopEditDownloadComponent
 import com.abdownloadmanager.desktop.pages.enterurl.DesktopEnterNewURLComponent
 import com.abdownloadmanager.desktop.pages.home.HomeComponent
+import com.abdownloadmanager.desktop.pages.migration.AbdmMigrationComponent
 import com.abdownloadmanager.desktop.pages.perhostsettings.DesktopPerHostSettingsComponent
 import com.abdownloadmanager.desktop.pages.poweractionalert.PowerActionComponent
 import com.abdownloadmanager.desktop.pages.queue.QueuesComponent
@@ -19,8 +20,12 @@ import com.abdownloadmanager.desktop.storage.AppSettingsStorage
 import com.abdownloadmanager.desktop.storage.DesktopExtraDownloadItemSettings
 import com.abdownloadmanager.desktop.storage.PageStatesStorage
 import com.abdownloadmanager.desktop.ui.widget.MessageDialogModel
+import com.abdownloadmanager.desktop.utils.AppInfo
+import com.abdownloadmanager.desktop.utils.DetachedLauncher
 import com.abdownloadmanager.desktop.utils.IntegrationPortBroadcaster
+import com.abdownloadmanager.desktop.utils.singleInstance.SingleInstanceManager
 import com.abdownloadmanager.integration.Integration
+import com.abdownloadmanager.updateapplier.DesktopDirectLinkUpdateApplier
 import com.abdownloadmanager.integration.IntegrationResult
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.downloaderinui.DownloaderInUiRegistry
@@ -299,8 +304,11 @@ class AppComponent(
         key = "settings",
         childFactory = { configuration: AppSettingPageConfig, componentContext: ComponentContext ->
             DesktopSettingsComponent(
-                componentContext,
-                this
+                ctx = componentContext,
+                perHostSettingsPageManager = this,
+                updateComponent = updater,
+                onRequestOpenAbdmMigration = ::openAbdmMigration,
+                onRequestInstallLocalUpdate = ::installLocalUpdate,
             )
         }
     ).subscribeAsStateFlow()
@@ -1331,10 +1339,93 @@ class AppComponent(
     }
 
     val updater = UpdateComponent(
-        childContext("updater"),
-        this,
-        updaterManager,
+        ctx = childContext("updater"),
+        notificationSender = this,
+        updateManager = updaterManager,
+        includePreReleasesProvider = { appSettings.receivePreReleaseUpdates.value },
     )
+
+    init {
+        if (appSettings.autoCheckForUpdates.value) {
+            scope.launch {
+                delay(5000L)
+                updater.requestCheckForUpdate(silent = true)
+            }
+        }
+    }
+
+    fun installLocalUpdate(packageFile: java.io.File) {
+        val desktopApplier = updaterManager.updateApplier as? DesktopDirectLinkUpdateApplier ?: return
+        scope.launch {
+            runCatching {
+                sendNotification(
+                    tag = "Updater",
+                    title = Res.string.update_updater.asStringSource(),
+                    description = Res.string.update_local_install_started.asStringSource(),
+                    type = NotificationType.Info,
+                )
+                desktopApplier.installLocalUpdateFile(packageFile)
+            }.onFailure { err ->
+                sendDialogNotification(
+                    title = Res.string.update_error.asStringSource(),
+                    description = (err.localizedMessage ?: err.toString()).asStringSource(),
+                    type = MessageDialogType.Error,
+                )
+            }
+        }
+    }
+
+    fun restartApp() {
+        scope.launch {
+            downloadSystem.stopAnything()
+            val exePath = AppInfo.mainExeFile
+            if (exePath != null) {
+                SingleInstanceManager.get().release()
+                DetachedLauncher.launch(java.io.File(exePath))
+                exitProcess(0)
+            } else {
+                sendDialogNotification(
+                    title = Res.string.migration_window_title.asStringSource(),
+                    description = Res.string.migration_restart_required_ide.asStringSource(),
+                    type = MessageDialogType.Info,
+                )
+            }
+        }
+    }
+
+    private val abdmMigration = SlotNavigation<AbdmMigrationComponent.Config>()
+    val abdmMigrationSlot = childSlot(
+        source = abdmMigration,
+        serializer = null,
+        key = "abdmMigration",
+        childFactory = { _: AbdmMigrationComponent.Config, componentContext: ComponentContext ->
+            AbdmMigrationComponent(
+                ctx = componentContext,
+                currentKmdmDataDir = AppInfo.dataDir,
+                currentKmdmPort = appSettings.apiPort.value,
+                canAutoRestart = AppInfo.mainExeFile != null,
+                onRequestRestart = ::restartApp,
+                onCloseRequested = ::closeAbdmMigration,
+            )
+        }
+    ).subscribeAsStateFlow()
+
+    fun openAbdmMigration() {
+        scope.launch {
+            val existing = abdmMigrationSlot.value.child?.instance
+            if (existing != null) {
+                existing.bringToFront()
+            } else {
+                abdmMigration.activate(AbdmMigrationComponent.Config)
+            }
+        }
+    }
+
+    fun closeAbdmMigration() {
+        scope.launch {
+            abdmMigration.dismiss()
+        }
+    }
 
 
     private val perHostSettings = SlotNavigation<DesktopPerHostSettingsComponent.Config>()

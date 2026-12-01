@@ -2,13 +2,16 @@ package com.abdownloadmanager.desktop.pages.settings
 
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.abdownloadmanager.UpdateCheckStatus
 import com.abdownloadmanager.desktop.pages.settings.SettingSection.*
 import com.abdownloadmanager.desktop.repository.AppRepository
 import com.abdownloadmanager.desktop.storage.AppSettingsStorage
 import com.abdownloadmanager.desktop.storage.PageStatesStorage
+import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.desktop.utils.renderapi.CustomRenderApi
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.pagemanager.PerHostSettingsPageManager
+import com.abdownloadmanager.shared.pages.updater.UpdateComponent
 import com.abdownloadmanager.shared.settings.BaseSettingsComponent
 import com.abdownloadmanager.shared.settings.CommonSettings
 import com.abdownloadmanager.shared.storage.impl.DNSStorage
@@ -26,6 +29,7 @@ import ir.amirab.util.flow.mapTwoWayStateFlow
 import kotlinx.coroutines.flow.*
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 
 sealed class SettingSection(
@@ -41,6 +45,9 @@ sealed class SettingSection(
 
     data object BrowserIntegration :
         SettingSection(MyIcons.earth, Res.string.browser_integration.asStringSource())
+
+    data object UpdatesAndMigration :
+        SettingSection(MyIcons.refresh, Res.string.settings_updates_and_migration.asStringSource())
 }
 
 interface SettingSectionGetter {
@@ -50,6 +57,9 @@ interface SettingSectionGetter {
 class DesktopSettingsComponent(
     ctx: ComponentContext,
     val perHostSettingsPageManager: PerHostSettingsPageManager,
+    private val updateComponent: UpdateComponent? = null,
+    private val onRequestOpenAbdmMigration: () -> Unit = {},
+    private val onRequestInstallLocalUpdate: (File) -> Unit = {},
 ) : BaseSettingsComponent(ctx),
     KoinComponent {
     private val appSettings by inject<AppSettingsStorage>()
@@ -186,8 +196,72 @@ class DesktopSettingsComponent(
                         )
                     ),
                 )
+
+                UpdatesAndMigration -> listOf(
+                    ConfigurableGroup(
+                        nestedConfigurable = listOfNotNull(
+                            DesktopSettings.autoCheckForUpdates(appSettings),
+                            DesktopSettings.receivePreReleaseUpdates(appSettings),
+                            updateComponent?.let { updater ->
+                                val notChecking = updater.updateCheckStatus.mapStateFlow {
+                                    it !is UpdateCheckStatus.Checking
+                                }
+                                DesktopSettings.actionItem(
+                                    title = Res.string.settings_check_for_update_now.asStringSource(),
+                                    description = ("v${AppInfo.version}").asStringSource(),
+                                    buttonText = Res.string.update_check_for_update.asStringSource(),
+                                    enabled = notChecking,
+                                    onClick = {
+                                        updater.requestCheckForUpdate(silent = false)
+                                    },
+                                )
+                            },
+                            updateComponent?.let { updater ->
+                                val notChecking = updater.updateCheckStatus.mapStateFlow {
+                                    it !is UpdateCheckStatus.Checking
+                                }
+                                DesktopSettings.actionItem(
+                                    title = Res.string.settings_force_reinstall_latest_update.asStringSource(),
+                                    description = Res.string.settings_force_reinstall_latest_update_description.asStringSource(),
+                                    buttonText = Res.string.update_check_for_update.asStringSource(),
+                                    enabled = notChecking,
+                                    onClick = {
+                                        updater.requestCheckForUpdate(
+                                            silent = false,
+                                            allowSameOrDowngrade = true,
+                                        )
+                                    },
+                                )
+                            },
+                            DesktopSettings.actionItem(
+                                title = Res.string.settings_install_local_update.asStringSource(),
+                                description = Res.string.settings_install_local_update_description.asStringSource(),
+                                buttonText = Res.string.settings_install_local_update_button.asStringSource(),
+                                onClick = ::requestPickLocalUpdatePackage,
+                            ),
+                        )
+                    ),
+                    ConfigurableGroup(
+                        nestedConfigurable = listOf(
+                            DesktopSettings.actionItem(
+                                title = Res.string.settings_migrate_from_abdm.asStringSource(),
+                                description = Res.string.settings_migrate_from_abdm_description.asStringSource(),
+                                buttonText = Res.string.settings_migrate_from_abdm_button.asStringSource(),
+                                onClick = onRequestOpenAbdmMigration,
+                            ),
+                        )
+                    ),
+                )
             }
         }
+    }
+
+    fun requestPickLocalUpdatePackage() {
+        sendEffect(Effects.PickLocalUpdatePackage)
+    }
+
+    fun onLocalUpdatePackageSelected(file: File) {
+        onRequestInstallLocalUpdate(file)
     }
 
     fun toFront() {
@@ -225,6 +299,7 @@ class DesktopSettingsComponent(
         DownloadEngine,
         Network,
         BrowserIntegration,
+        UpdatesAndMigration,
     )
     private val _currentPage: MutableStateFlow<SettingSection> = MutableStateFlow(Appearance)
     val currentPage: StateFlow<SettingSection> = _currentPage.asStateFlow()
@@ -240,5 +315,6 @@ class DesktopSettingsComponent(
 
     sealed interface Effects : BaseSettingsComponent.Effects.Platform {
         data object BringToFront : Effects
+        data object PickLocalUpdatePackage : Effects
     }
 }

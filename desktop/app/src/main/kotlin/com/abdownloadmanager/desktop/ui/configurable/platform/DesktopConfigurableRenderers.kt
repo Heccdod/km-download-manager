@@ -1,7 +1,9 @@
 package com.abdownloadmanager.desktop.ui.configurable.platform
 
+import com.abdownloadmanager.desktop.ui.configurable.platform.item.ActionConfigurable
 import com.abdownloadmanager.desktop.ui.configurable.platform.item.FontConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.ProxyConfigurable
+import com.abdownloadmanager.desktop.ui.configurable.platform.renderer.ActionConfigurableRenderer
 import com.abdownloadmanager.desktop.ui.configurable.platform.renderer.FontConfigurableRenderer
 import com.abdownloadmanager.desktop.ui.configurable.comon.renderer.ProxyConfigurableRenderer
 import com.abdownloadmanager.shared.ui.configurable.Configurable
@@ -10,14 +12,17 @@ import com.abdownloadmanager.shared.ui.configurable.ContainsConfigurableRenderer
 
 data class DesktopConfigurableRenderers(
     val fontConfigurableRenderer: ConfigurableRenderer<FontConfigurable>,
+    val actionConfigurableRenderer: ConfigurableRenderer<ActionConfigurable>,
 ) : ContainsConfigurableRenderers {
     override fun getAllRenderers(): Map<Configurable.Key, ConfigurableRenderer<*>> {
         return mapOf(
             FontConfigurable.Key to fontConfigurableRenderer,
+            ActionConfigurable.Key to actionConfigurableRenderer,
         )
     }
 }
 
 val PlatformConfigurableRenderersForDesktop = DesktopConfigurableRenderers(
     fontConfigurableRenderer = FontConfigurableRenderer,
+    actionConfigurableRenderer = ActionConfigurableRenderer,
 )

@@ -9,6 +9,7 @@ import com.abdownloadmanager.shared.ui.widget.NotificationType
 import com.abdownloadmanager.shared.ui.widget.sort.Sort
 import com.abdownloadmanager.shared.ui.widget.table.customtable.TableState
 import com.abdownloadmanager.desktop.utils.*
+import com.abdownloadmanager.desktop.utils.migration.AbdmMigrationManager
 import ir.amirab.util.compose.action.MenuItem
 import ir.amirab.util.compose.action.buildMenu
 import androidx.compose.ui.unit.Dp
@@ -208,6 +209,7 @@ class HomeComponent(
                 +createDesktopEntryAction
             }
             separator()
+            +openAbdmMigrationAction
             +perHostSettings
             +gotoSettingsAction
         }
@@ -372,6 +374,23 @@ class HomeComponent(
                         ),
                         type = NotificationType.Success,
                         tag = "Updater"
+                    )
+                }
+            }
+            AbdmMigrationManager.consumeLastMigrationResult(AppInfo.dataDir)?.let { migrationResult ->
+                scope.launch {
+                    delay(1.seconds)
+                    val summaryText = buildString {
+                        append("已导入 ${migrationResult.downloadCount} 个下载任务、${migrationResult.queueCount} 个队列、${migrationResult.categoryCount} 个分类。")
+                        migrationResult.backupDirPath?.let {
+                            append("旧数据已备份至：$it")
+                        }
+                    }
+                    notificationSender.sendNotification(
+                        title = Res.string.migration_success_title.asStringSource(),
+                        description = summaryText.asStringSource(),
+                        type = NotificationType.Success,
+                        tag = "Migration",
                     )
                 }
             }

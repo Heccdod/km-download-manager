@@ -2,8 +2,14 @@ package com.abdownloadmanager.updateapplier
 
 import com.abdownloadmanager.updatechecker.UpdateInfo
 import com.abdownloadmanager.updatechecker.UpdateSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 abstract class BaseUpdateApplier : UpdateApplier {
+    private val _applyState = MutableStateFlow<UpdateApplyState>(UpdateApplyState.Idle)
+    override val applyState: StateFlow<UpdateApplyState> = _applyState.asStateFlow()
+
     abstract override fun updateSupported(): Boolean
 
     abstract fun getUpdatePreparer(): UpdatePreparer
@@ -14,39 +20,42 @@ abstract class BaseUpdateApplier : UpdateApplier {
             return
         }
         validateAppStateOnApplyUpdate()
-        //it is only check for same instance
-        // if I faced to multiple update (when user press "update" many times)
-        // I have to cancel this suspension job and create a new instance instead
         if (preparing) {
             return
         }
         preparing = true
-
-        val downloadSource = getBestDownloadSource(updateInfo)
-        val updatePreparer = getUpdatePreparer()
-        val preparedUpdate = try {
-            updatePreparer.prepareUpdate(downloadSource)
-        } catch (e: Exception) {
-            preparing = false
-            throw e
-        }
-        if (!preparedUpdate.isValid()) {
-            preparing = false
-            return
-        }
-        val updateInstaller = getUpdateInstaller(preparedUpdate)
-//        updateDownloader.removeUpdate(updateInfo)
+        _applyState.value = UpdateApplyState.Preparing
         try {
-            updateInstaller.installUpdate()
-        } catch (e: Exception) {
-            throw RuntimeException(
-                buildString {
-                    appendLine("can't start installation")
-                    e.localizedMessage?.let(this::append)
-                },
-                e,
-            )
+            val downloadSource = getBestDownloadSource(updateInfo)
+            val updatePreparer = getUpdatePreparer()
+            val preparedUpdate = updatePreparer.prepareUpdate(downloadSource)
+            if (!preparedUpdate.isValid()) {
+                _applyState.value = UpdateApplyState.Idle
+                return
+            }
+            val updateInstaller = getUpdateInstaller(preparedUpdate)
+            _applyState.value = UpdateApplyState.Installing
+            try {
+                updateInstaller.installUpdate()
+            } catch (e: Exception) {
+                throw RuntimeException(
+                    buildString {
+                        appendLine("can't start installation")
+                        e.localizedMessage?.let(this::append)
+                    },
+                    e,
+                )
+            }
+        } catch (e: Throwable) {
+            _applyState.value = UpdateApplyState.Error(e)
+            throw e
+        } finally {
+            preparing = false
         }
+    }
+
+    protected fun setApplyState(state: UpdateApplyState) {
+        _applyState.value = state
     }
 
     protected var preparing: Boolean = false

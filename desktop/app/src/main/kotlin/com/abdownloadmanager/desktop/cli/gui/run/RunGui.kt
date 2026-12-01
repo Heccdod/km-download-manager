@@ -5,6 +5,7 @@ import com.abdownloadmanager.desktop.MainApplication
 import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.desktop.utils.createAndSetGlobalExceptionHandler
 import com.abdownloadmanager.desktop.utils.isInIDE
+import com.abdownloadmanager.desktop.utils.migration.AbdmMigrationManager
 import com.abdownloadmanager.desktop.utils.singleInstance.AnotherInstanceIsRunning
 import com.abdownloadmanager.desktop.utils.singleInstance.SingleInstanceInitialized
 import com.abdownloadmanager.desktop.utils.singleInstance.SingleInstanceManager
@@ -61,6 +62,17 @@ class RunGui : SuspendingCliktCommand(AppArguments.Commands.RUN) {
         echo(startedMessage)
         if (AppInfo.isInIDE()) {
             appLogger.i { "App is in IDE" }
+        }
+
+        // 在 Koin DI / DataStore 加载前应用待迁移数据，杜绝运行期内存状态覆盖
+        runCatching {
+            AbdmMigrationManager.applyPendingMigrationIfPresent(AppInfo.dataDir)
+        }.onSuccess { result ->
+            if (result != null) {
+                appLogger.i { "Applied pending ABDM migration from ${result.sourceDirPath}" }
+            }
+        }.onFailure { err ->
+            appLogger.e(throwable = err) { "Failed to apply pending ABDM migration" }
         }
 
         val globalExceptionHandler = createAndSetGlobalExceptionHandler()

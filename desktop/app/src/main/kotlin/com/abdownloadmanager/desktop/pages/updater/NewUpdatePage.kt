@@ -27,18 +27,22 @@ import androidx.compose.ui.unit.dp
 import com.abdownloadmanager.shared.ui.theme.myMarkdownColors
 import com.abdownloadmanager.shared.ui.theme.myMarkdownTypography
 import com.abdownloadmanager.resources.Res
+import com.abdownloadmanager.shared.util.SharedConstants
 import com.abdownloadmanager.shared.util.ui.LocalMultiplatformScrollbarStyle
 import com.abdownloadmanager.shared.util.ui.MultiplatformVerticalScrollbar
 import io.github.z4kn4fein.semver.Version
 import com.abdownloadmanager.updatechecker.UpdateInfo
 import com.abdownloadmanager.shared.util.ui.needScroll
 import com.mikepenz.markdown.compose.Markdown
+import ir.amirab.util.URLOpener
 import ir.amirab.util.compose.resources.myStringResource
 
 @Composable
 fun NewUpdatePage(
     newVersionInfo: UpdateInfo,
     currentVersion: Version,
+    isUpdateSupported: Boolean = true,
+    isApplyingUpdate: Boolean = false,
     update: () -> Unit,
     cancel: () -> Unit,
 ) {
@@ -78,11 +82,44 @@ fun NewUpdatePage(
                             fontWeight = FontWeight.Bold,
                             color = myColors.success,
                         )
+                        if (newVersionInfo.isPreRelease) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = myStringResource(Res.string.update_prerelease_badge),
+                                fontSize = myTextSizes.xs,
+                                fontWeight = FontWeight.Medium,
+                                color = myColors.warning,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(myColors.warning / 0.15f)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
+                    WithContentAlpha(0.75f) {
+                        Text(
+                            text = myStringResource(
+                                Res.string.update_current_version_to_new,
+                                Res.string.update_current_version_to_new_createArgs(
+                                    current = currentVersion.toString(),
+                                    new = newVersionInfo.version.toString(),
+                                ),
+                            ),
+                            fontSize = myTextSizes.sm,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = myStringResource(Res.string.update_available_suggest_to_to_update),
+                        text = if (isApplyingUpdate) {
+                            myStringResource(Res.string.update_preparing_and_downloading)
+                        } else if (!isUpdateSupported) {
+                            myStringResource(Res.string.update_not_supported_in_this_env)
+                        } else {
+                            myStringResource(Res.string.update_available_suggest_to_to_update)
+                        },
                         fontSize = myTextSizes.base,
+                        color = if (!isUpdateSupported && !isApplyingUpdate) myColors.warning else myColors.onBackground,
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -94,10 +131,15 @@ fun NewUpdatePage(
                     horizontalPadding = contentHorizontalPadding,
                 )
             }
+            val releaseUrl = newVersionInfo.releasePageUrl?.takeIf { it.isNotBlank() }
+                ?: "https://github.com/${SharedConstants.projectGithubOwner}/${SharedConstants.projectGithubRepo}/releases"
             Actions(
-                Modifier.fillMaxWidth(),
-                update,
-                cancel
+                modifier = Modifier.fillMaxWidth(),
+                isUpdateSupported = isUpdateSupported,
+                isApplyingUpdate = isApplyingUpdate,
+                update = update,
+                openReleasePage = { URLOpener.openUrl(releaseUrl) },
+                cancel = cancel,
             )
         }
     }
@@ -137,7 +179,14 @@ private fun BoxScope.BackgroundEffects() {
 }
 
 @Composable
-fun Actions(modifier: Modifier, update: () -> Unit, cancel: () -> Unit) {
+fun Actions(
+    modifier: Modifier,
+    isUpdateSupported: Boolean,
+    isApplyingUpdate: Boolean,
+    update: () -> Unit,
+    openReleasePage: () -> Unit,
+    cancel: () -> Unit,
+) {
     Column(modifier) {
         Spacer(
             Modifier
@@ -150,9 +199,19 @@ fun Actions(modifier: Modifier, update: () -> Unit, cancel: () -> Unit) {
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(vertical = 16.dp),
-            horizontalArrangement = Arrangement.End
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            UpdateButton(Modifier, update)
+            ActionButton(
+                text = myStringResource(Res.string.update_open_release_page),
+                onClick = openReleasePage,
+            )
+            Spacer(Modifier.weight(1f))
+            UpdateButton(
+                modifier = Modifier,
+                enabled = isUpdateSupported && !isApplyingUpdate,
+                isApplying = isApplyingUpdate,
+                update = update,
+            )
             Spacer(Modifier.width(8.dp))
             CancelButton(Modifier, cancel)
         }
@@ -162,6 +221,8 @@ fun Actions(modifier: Modifier, update: () -> Unit, cancel: () -> Unit) {
 @Composable
 fun UpdateButton(
     modifier: Modifier,
+    enabled: Boolean = true,
+    isApplying: Boolean = false,
     update: () -> Unit,
 ) {
     val backgroundColor = Brush.horizontalGradient(
@@ -178,8 +239,11 @@ fun UpdateButton(
         }
     )
     ActionButton(
-        text = myStringResource(Res.string.update),
+        text = myStringResource(
+            if (isApplying) Res.string.update_preparing_and_downloading else Res.string.update
+        ),
         modifier = modifier,
+        enabled = enabled,
         onClick = update,
         backgroundColor = backgroundColor,
         disabledBackgroundColor = backgroundColor,

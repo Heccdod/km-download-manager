@@ -9,20 +9,23 @@ import com.abdownloadmanager.shared.pagemanager.NotificationSender
 import com.abdownloadmanager.shared.ui.widget.MessageDialogType
 import com.abdownloadmanager.shared.util.mvi.ContainsEffects
 import com.abdownloadmanager.shared.util.mvi.supportEffects
+import com.abdownloadmanager.updateapplier.UpdateApplyState
 import com.arkivanov.decompose.ComponentContext
+import ir.amirab.util.compose.asStringSource
+import ir.amirab.util.flow.mapStateFlow
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
-import org.koin.core.component.KoinComponent
-import ir.amirab.util.compose.asStringSource
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import org.koin.core.component.KoinComponent
 
 class UpdateComponent(
     ctx: ComponentContext,
     private val notificationSender: NotificationSender,
     private val updateManager: UpdateManager,
+    private val includePreReleasesProvider: () -> Boolean = { false },
 ) : BaseComponent(ctx),
     ContainsEffects<UpdateComponent.Effects> by supportEffects(),
     KoinComponent {
@@ -35,14 +38,21 @@ class UpdateComponent(
     val showNewUpdate = MutableStateFlow(false)
     val newVersionData = updateManager.newVersionData
     private var updateApplierJob: Job? = null
+    private var lastCheckSilent: Boolean = false
 
     val updateCheckStatus = updateManager.updateCheckStatus
+    val updateApplyState = updateManager.updateApplyState
+    val isApplyingUpdate = updateApplyState.mapStateFlow {
+        it is UpdateApplyState.Preparing || it is UpdateApplyState.Installing
+    }
 
     fun performUpdate() {
         updateApplierJob?.cancel()
         updateApplierJob = scope.launch {
             try {
                 updateManager.update()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showMessage(e)
             }
@@ -62,9 +72,19 @@ class UpdateComponent(
         showNewUpdate.update { true }
     }
 
-    fun requestCheckForUpdate() {
+    fun requestCheckForUpdate(
+        silent: Boolean = false,
+        allowSameOrDowngrade: Boolean = false,
+    ) {
+        if (updateCheckStatus.value is UpdateCheckStatus.Checking) {
+            return
+        }
+        lastCheckSilent = silent
         scope.launch {
-            updateManager.checkForUpdate()
+            updateManager.checkForUpdate(
+                includePreReleases = includePreReleasesProvider(),
+                allowSameOrDowngrade = allowSameOrDowngrade,
+            )
         }
     }
 
@@ -78,11 +98,15 @@ class UpdateComponent(
             .onEach {
                 when (it) {
                     UpdateCheckStatus.Checking -> {
-                        sendEffect(Effects.CheckingForUpdate)
+                        if (!lastCheckSilent) {
+                            sendEffect(Effects.CheckingForUpdate)
+                        }
                     }
 
                     is UpdateCheckStatus.Error -> {
-                        sendEffect(Effects.Error(it.e))
+                        if (!lastCheckSilent) {
+                            sendEffect(Effects.Error(it.e))
+                        }
                     }
 
                     UpdateCheckStatus.NewUpdate -> {
@@ -91,7 +115,9 @@ class UpdateComponent(
                     }
 
                     UpdateCheckStatus.NoUpdate -> {
-                        sendEffect(Effects.NoUpdate)
+                        if (!lastCheckSilent) {
+                            sendEffect(Effects.NoUpdate)
+                        }
                     }
 
                     UpdateCheckStatus.IDLE -> {

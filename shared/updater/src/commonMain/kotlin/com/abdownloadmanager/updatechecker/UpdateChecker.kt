@@ -7,11 +7,18 @@ abstract class UpdateChecker(
     protected val currentVersion: Version,
 ) {
     abstract suspend fun getMyPlatformLatestVersion(): UpdateInfo
-    suspend fun check(): UpdateInfo? {
+    open suspend fun check(): UpdateInfo? {
+        return check(includePreReleases = false, allowSameOrDowngrade = false)
+    }
+
+    open suspend fun check(
+        includePreReleases: Boolean = false,
+        allowSameOrDowngrade: Boolean = false,
+    ): UpdateInfo? {
         val latest = getMyPlatformLatestVersion()
         require(latest.updateSource.isNotEmpty()) { "There is no release for this platform" }
         return latest.takeIf {
-            it.version > currentVersion
+            allowSameOrDowngrade || it.version > currentVersion
         }
     }
 }

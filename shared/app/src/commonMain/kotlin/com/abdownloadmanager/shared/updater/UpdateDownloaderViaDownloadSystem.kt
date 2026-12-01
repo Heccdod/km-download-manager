@@ -7,6 +7,7 @@ import com.abdownloadmanager.updatechecker.UpdateSource
 import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.downloaditem.EmptyContext
 import ir.amirab.downloader.downloaditem.http.HttpDownloadItem
+import ir.amirab.downloader.monitor.CompletedDownloadItemState
 import ir.amirab.downloader.utils.OnDuplicateStrategy
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -18,33 +19,36 @@ class UpdateDownloaderViaDownloadSystem(
 ) : UpdateDownloader() {
     override suspend fun downloadUpdateFile(updateDirectDownloadLink: UpdateSource.DirectDownloadLink): File {
         val updateDownloadsFolder = updateDownloadLocationProvider.getSaveLocation().path
-        val updateDownloads = downloadSystem.getDownloadItemsByFolder(updateDownloadsFolder)
-        val pausedDownload = updateDownloads.find {
-            it.name == updateDirectDownloadLink.name
-        }
-        // at the moment if the download was finished but removed from the filesystem
-        // download will not be restarted automatically
-        val requireRestartDownload = pausedDownload?.getFullPath()?.exists()?.not() ?: false
-        val id = pausedDownload?.id
-            ?: downloadSystem.addDownload(
-                newDownload = NewDownloadItemProps(
-                    downloadItem = HttpDownloadItem(
-                        id = -1,
-                        link = updateDirectDownloadLink.link,
-                        folder = updateDownloadsFolder,
-                        name = updateDirectDownloadLink.name,
-                    ),
-                    onDuplicateStrategy = OnDuplicateStrategy.AddNumbered,
-                    extraConfig = null,
-                    context = EmptyContext,
-                ),
-                queueId = null,
-                categoryId = null,
-            )
-        coroutineScope {
-            if (requireRestartDownload) {
-                downloadSystem.reset(id)
+        val existingDownload = downloadSystem.getDownloadItemsByFolder(updateDownloadsFolder)
+            .find { it.name == updateDirectDownloadLink.name }
+        if (existingDownload != null) {
+            val existingFile = existingDownload.getFullPath()
+            if (existingDownload is CompletedDownloadItemState &&
+                existingDownload.downloadLink == updateDirectDownloadLink.link &&
+                existingFile.exists() &&
+                existingFile.length() > 0L
+            ) {
+                return existingFile
             }
+            // 移除残留的未完成、链接变化或损坏旧任务，避免 manualResume 永久挂起
+            downloadSystem.removeDownload(existingDownload.id, alsoRemoveFile = true, EmptyContext)
+        }
+        val id = downloadSystem.addDownload(
+            newDownload = NewDownloadItemProps(
+                downloadItem = HttpDownloadItem(
+                    id = -1,
+                    link = updateDirectDownloadLink.link,
+                    folder = updateDownloadsFolder,
+                    name = updateDirectDownloadLink.name,
+                ),
+                onDuplicateStrategy = OnDuplicateStrategy.AddNumbered,
+                extraConfig = null,
+                context = EmptyContext,
+            ),
+            queueId = null,
+            categoryId = null,
+        )
+        coroutineScope {
             val waiter = async {
                 downloadSystem.downloadMonitor.waitForDownloadToFinishOrCancel(id)
             }

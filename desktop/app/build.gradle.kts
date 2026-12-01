@@ -81,6 +81,8 @@ dependencies {
     implementation(project(":shared:updater"))
     implementation(project(":desktop:mac_utils"))
     implementation(project(":desktop:slf4j-impl"))
+
+    testImplementation(kotlin("test"))
 }
 
 aboutLibraries {

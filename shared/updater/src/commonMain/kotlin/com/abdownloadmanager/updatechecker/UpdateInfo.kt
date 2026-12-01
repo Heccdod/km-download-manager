@@ -11,6 +11,8 @@ data class UpdateInfo(
     val arch: Arch,
     val updateSource: List<UpdateSource>,
     val changeLog: String,
+    val isPreRelease: Boolean = false,
+    val releasePageUrl: String? = null,
 )
 
 sealed interface UpdateSource {

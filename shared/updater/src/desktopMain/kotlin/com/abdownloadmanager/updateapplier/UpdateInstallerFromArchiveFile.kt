@@ -37,7 +37,7 @@ class UpdateInstallerFromArchiveFile(
             else -> error("script for this platform not found")
         }.toPath()
         extractTo(archiveFile, folderToExtractUpdate)
-        val updateFolder = folderToExtractUpdate.resolve(appFolderInArchive)
+        val updateFolder = resolveExtractedAppFolder(folderToExtractUpdate, appFolderInArchive)
         require(updateFolder.exists()) {
             "Can't find required files for this update please update it manually"
         }
@@ -46,7 +46,7 @@ class UpdateInstallerFromArchiveFile(
             it.readUtf8()
         }
         val scriptPathInTempFolder = FileSystem.SYSTEM_TEMPORARY_DIRECTORY.resolve(
-            "abdm-updater.$scriptExtension"
+            "kmdm-updater.$scriptExtension"
         )
         scriptPathInTempFolder.toFile().writeText(scriptContent)
         val scriptContentFile = scriptPathInTempFolder.toString()
@@ -75,9 +75,24 @@ class UpdateInstallerFromArchiveFile(
             else -> error("platform $platform not supported")
         }
         val scriptToRun =
-            FileSystem.SYSTEM_TEMPORARY_DIRECTORY.resolve("abdm-updater.run.$scriptExtension")
+            FileSystem.SYSTEM_TEMPORARY_DIRECTORY.resolve("kmdm-updater.run.$scriptExtension")
         scriptToRun.toFile().writeText(commandToRun)
         return scriptToRun.toString()
+    }
+
+    private fun resolveExtractedAppFolder(extractedDir: File, expectedFolderName: String): File {
+        val exact = extractedDir.resolve(expectedFolderName)
+        if (exact.exists()) {
+            return exact
+        }
+        val singleChildDir = extractedDir.listFiles()?.singleOrNull { it.isDirectory }
+        if (singleChildDir != null && (singleChildDir.name.endsWith(".app") || singleChildDir.resolve("app").exists())) {
+            return singleChildDir
+        }
+        if (extractedDir.resolve("app").exists() || extractedDir.resolve("$expectedFolderName.exe").exists()) {
+            return extractedDir
+        }
+        return exact
     }
 
     private fun executeScript() {
@@ -94,9 +109,9 @@ class UpdateInstallerFromArchiveFile(
             Platform.Desktop.Windows -> arrayOf("cmd", "/c", scriptPath)
             else -> error("platform: $p not supported for updating by script")
         }
-//        println("execute script $command")
         ProcessBuilder()
             .command(*command)
+            .redirectErrorStream(true)
             .withoutJPackageEnvVariable()
             .start()
     }
@@ -108,7 +123,8 @@ class UpdateInstallerFromArchiveFile(
         logFile: String,
     ): String {
         return """
-            cmd /c ""$scriptPath" "$updateFolder" "$installationFolder" > "$logFile" 2>&1"
+            @echo off
+            call "$scriptPath" "$updateFolder" "$installationFolder" > "$logFile" 2>&1
         """.trimIndent()
     }
 
@@ -132,6 +148,10 @@ private fun extractTo(archiveFile: File, destinationFolder: File) {
     val name = archiveFile.name
     require(!destinationFolder.isFile) {
         "destination folder is a file!"
+    }
+    // 清理旧版本更新解压目录残留
+    if (destinationFolder.exists()) {
+        destinationFolder.deleteRecursively()
     }
     destinationFolder.mkdirs()
     require(destinationFolder.isDirectory) {

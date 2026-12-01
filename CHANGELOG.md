@@ -14,6 +14,20 @@
 
 ### Security
 
+## 1.13.0
+
+### Added
+
+- Added one-click **Migrate from ABDM to KMDM** wizard (`Tools -> Migrate from ABDM...` & `Settings -> Updates & Migration`), safely staging settings, downloads, resume parts, queues, categories, proxy/DNS configs, and unfinished HLS cache with automatic backup, port `15152` protection, and seamless single-instance restart
+- Added **Updates & Migration** settings section with startup silent auto-check toggle, pre-release channel toggle (`Receive pre-release / beta builds`), force re-fetch debug action, and local package (`.zip`/`.exe`/`.tar.gz`) in-place hot-update action
+- Added update entry points in System Tray menu and About dialog, plus pre-release badge, current-to-target version comparison, and release page button in the updater dialog
+
+### Fixed
+
+- Fixed updater `ArtifactUtil` regex to parse SemVer pre-release/build suffixes and avoid crashes on unknown architectures
+- Fixed `GithubUpdateChecker` to list releases with optional pre-release inclusion, parse tags cleanly with `removePrefix("v")`, and route GitHub API calls through configured App Proxy/DNS/SSL settings
+- Fixed Windows `.zip` archive update batch quoting/space-path failures, cleared stale extraction folders, passed `/D=<installDir>` for NSIS silent updates, fixed `BaseUpdateApplier` `preparing` state leaks, and fixed `UpdateDownloaderViaDownloadSystem` completed-task resume hangs
+
 ## 1.12.0
 
 ### Added

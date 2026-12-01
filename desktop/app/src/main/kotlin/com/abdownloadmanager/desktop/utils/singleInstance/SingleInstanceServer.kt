@@ -21,21 +21,29 @@ class SingleInstanceServer(
     private val portPath: Path
 ) {
     private var serverInfo: ServerInfo? = null
+    private var shutdownHookRegistered = false
+
+    @Synchronized
     fun start() {
         val server = createServer()
         server.start()
+        this.serverInfo = server
         portPath.toFile().writeText(server.getPort().toString())
-        Runtime
-            .getRuntime()
-            .addShutdownHook(thread(start = false) {
-                stop()
-            })
-
+        if (!shutdownHookRegistered) {
+            shutdownHookRegistered = true
+            Runtime
+                .getRuntime()
+                .addShutdownHook(thread(start = false) {
+                    stop()
+                })
+        }
     }
 
+    @Synchronized
     fun stop() {
-        portPath.toFile().delete()
-        serverInfo?.stop()
+        runCatching { portPath.toFile().delete() }
+        runCatching { serverInfo?.stop() }
+        serverInfo = null
     }
 
 

@@ -40,6 +40,7 @@ import ir.amirab.util.compose.resources.myStringResource
 fun AboutPage(
     onRequestShowOpenSourceLibraries: () -> Unit,
     onRequestShowTranslators: () -> Unit,
+    onRequestCheckForUpdate: () -> Unit = {},
 ) {
     Box {
         BackgroundEffects()
@@ -47,6 +48,7 @@ fun AboutPage(
             modifier = Modifier,
             onRequestShowOpenSourceLibraries = onRequestShowOpenSourceLibraries,
             onRequestShowTranslators = onRequestShowTranslators,
+            onRequestCheckForUpdate = onRequestCheckForUpdate,
         )
     }
 }
@@ -110,6 +112,7 @@ private fun RenderAppInfo(
     modifier: Modifier,
     onRequestShowOpenSourceLibraries: () -> Unit,
     onRequestShowTranslators: () -> Unit,
+    onRequestCheckForUpdate: () -> Unit,
 ) {
     Row(
         modifier.fillMaxSize(),
@@ -163,6 +166,7 @@ private fun RenderAppInfo(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 onRequestShowOpenSourceLibraries = onRequestShowOpenSourceLibraries,
                 onRequestShowTranslators = onRequestShowTranslators,
+                onRequestCheckForUpdate = onRequestCheckForUpdate,
             )
             Spacer(Modifier.height(1.dp).fillMaxWidth().background(myColors.onBackground / 0.15f))
             SocialAndLinks(
@@ -233,6 +237,7 @@ private fun CreditsSection(
     modifier: Modifier = Modifier,
     onRequestShowOpenSourceLibraries: () -> Unit,
     onRequestShowTranslators: () -> Unit,
+    onRequestCheckForUpdate: () -> Unit,
 ) {
     Column(
         modifier
@@ -242,6 +247,13 @@ private fun CreditsSection(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val itemModifier = Modifier.fillMaxWidth()
+        AboutPageListItemButton(
+            itemModifier,
+            icon = MyIcons.refresh,
+            title = Res.string.update_check_for_update.asStringSource(),
+            description = Res.string.settings_check_for_update_now_description.asStringSource(),
+            onClick = onRequestCheckForUpdate,
+        )
         AboutPageListItemButton(
             itemModifier,
             icon = MyIcons.hearth,

@@ -455,15 +455,51 @@ val updaterModule = module {
         )
     }
     single<UpdateChecker> {
+        val appSettingsStorage: AppSettingsStorage = get()
+        val baseHttpClient: OkHttpClient = get()
+        val proxyStrategyProvider: ProxyStrategyProvider = get()
+        val systemProxySelectorProvider: SystemProxySelectorProvider = get()
+        val autoConfigurableProxyProvider: AutoConfigurableProxyProvider = get()
+        val updaterHttpClient = baseHttpClient.newBuilder()
+            .proxySelector(object : java.net.ProxySelector() {
+                override fun select(uri: java.net.URI?): List<java.net.Proxy> {
+                    val url = uri?.toString()
+                    return when (val strategy = url?.let { proxyStrategyProvider.getProxyStrategyFor(it) }) {
+                        null, ir.amirab.downloader.connection.proxy.ProxyStrategy.Direct -> listOf(java.net.Proxy.NO_PROXY)
+                        ir.amirab.downloader.connection.proxy.ProxyStrategy.UseSystem -> {
+                            (systemProxySelectorProvider.getSystemProxySelector() ?: getDefault()).select(uri)
+                        }
+                        is ir.amirab.downloader.connection.proxy.ProxyStrategy.ByScript -> {
+                            (autoConfigurableProxyProvider.getAutoConfigurableProxy(strategy.scriptPath) ?: getDefault()).select(uri)
+                        }
+                        is ir.amirab.downloader.connection.proxy.ProxyStrategy.ManualProxy -> {
+                            val proxy = strategy.proxy
+                            val type = when (proxy.type) {
+                                ir.amirab.downloader.connection.proxy.ProxyType.HTTP -> java.net.Proxy.Type.HTTP
+                                ir.amirab.downloader.connection.proxy.ProxyType.SOCKS -> java.net.Proxy.Type.SOCKS
+                            }
+                            listOf(java.net.Proxy(type, java.net.InetSocketAddress(proxy.host, proxy.port)))
+                        }
+                    }
+                }
+
+                override fun connectFailed(
+                    uri: java.net.URI?,
+                    sa: java.net.SocketAddress?,
+                    ioe: java.io.IOException?,
+                ) {
+                    // no-op
+                }
+            })
+            .build()
         GithubUpdateChecker(
-            AppVersion.get(),
+            currentVersion = AppVersion.get(),
             githubApi = GithubApi(
                 owner = SharedConstants.projectGithubOwner,
                 repo = SharedConstants.projectGithubRepo,
-                client = OkHttpClient
-                    .Builder()
-                    .build()
-            )
+                client = updaterHttpClient,
+            ),
+            includePreReleasesProvider = { appSettingsStorage.receivePreReleaseUpdates.value },
         )
     }
     single {

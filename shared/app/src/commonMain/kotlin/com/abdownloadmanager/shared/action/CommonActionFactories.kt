@@ -1,5 +1,6 @@
 package com.abdownloadmanager.shared.action
 
+import com.abdownloadmanager.UpdateCheckStatus
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.pagemanager.*
 import com.abdownloadmanager.shared.pages.adddownload.AddDownloadCredentialsInUiProps
@@ -187,9 +188,9 @@ fun createCheckForUpdateAction(
     return simpleAction(
         title = Res.string.update_check_for_update.asStringSource(),
         icon = MyIcons.refresh,
-        checkEnable = MutableStateFlow(
-            updaterComponent.isUpdateSupported()
-        )
+        checkEnable = updaterComponent.updateCheckStatus.mapStateFlow {
+            it !is UpdateCheckStatus.Checking
+        },
     ) {
         updaterComponent.requestCheckForUpdate()
     }

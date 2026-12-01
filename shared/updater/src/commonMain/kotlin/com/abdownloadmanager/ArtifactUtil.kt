@@ -52,7 +52,7 @@ sealed interface InstallableArch {
             return listOf(
                 Universal::fromString,
                 SomeArch::fromString,
-            ).firstNotNullOf {
+            ).firstNotNullOfOrNull {
                 it(archName)
             }
         }
@@ -69,23 +69,21 @@ fun InstallableArch.isUniversal(): Boolean {
 
 
 object ArtifactUtil {
+    // 支持标准 SemVer 以及带 Pre-release / Build 元数据的版本文件名
     val artifactRegex =
-        "(?<appName>[a-zA-Z]+)_(?<version>(\\d+\\.\\d+\\.\\d+))_(?<platform>[a-zA-Z]+)_(?<arch>[a-zA-Z0-9]+)\\.(?<extension>.+)".toRegex()
+        "(?<appName>[a-zA-Z]+)_(?<version>\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)_(?<platform>[a-zA-Z]+)_(?<arch>[a-zA-Z0-9]+)\\.(?<extension>.+)".toRegex()
 
     fun getArtifactInfo(name: String): AppArtifactInfo? {
         val values = artifactRegex.find(name)?.groups ?: return null
-        val version = runCatching { values.get("version")?.value }
-            .getOrNull()
-            ?.let(Version::parse)
-            ?: return null
-        val platform = runCatching { values.get("platform")?.value }
-            .getOrNull()
-            ?.let(Platform::fromString)
-            ?: return null
-        val arch = runCatching { values.get("arch")?.value }
-            .getOrNull()
-            ?.let(InstallableArch::fromString)
-            ?: return null
+        val version = runCatching {
+            values.get("version")?.value?.let(Version::parse)
+        }.getOrNull() ?: return null
+        val platform = runCatching {
+            values.get("platform")?.value?.let(Platform::fromString)
+        }.getOrNull() ?: return null
+        val arch = runCatching {
+            values.get("arch")?.value?.let(InstallableArch::fromString)
+        }.getOrNull() ?: return null
         return AppArtifactInfo(
             version = version,
             platform = platform,

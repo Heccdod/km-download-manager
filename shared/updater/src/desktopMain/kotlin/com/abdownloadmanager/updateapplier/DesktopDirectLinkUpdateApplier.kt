@@ -23,7 +23,31 @@ class DesktopDirectLinkUpdateApplier(
 
     override fun validateAppStateOnApplyUpdate() {
         requireNotNull(installationFolder) {
-            "update applier can only apply update if installation folder is not null"
+            "当前运行环境不是已安装的发行版（或安装目录不可写），无法自动覆盖更新。"
+        }
+        require(File(installationFolder).canWrite()) {
+            "当前安装目录无写入权限：$installationFolder"
+        }
+    }
+
+    suspend fun installLocalUpdateFile(localFile: File) {
+        require(localFile.exists() && localFile.isFile) {
+            "找不到指定的安装包文件：${localFile.absolutePath}"
+        }
+        validateAppStateOnApplyUpdate()
+        if (preparing) {
+            return
+        }
+        preparing = true
+        setApplyState(UpdateApplyState.Installing)
+        try {
+            val installer = createInstallerForFile(localFile)
+            installer.installUpdate()
+        } catch (e: Throwable) {
+            setApplyState(UpdateApplyState.Error(e))
+            throw e
+        } finally {
+            preparing = false
         }
     }
 
@@ -47,8 +71,11 @@ class DesktopDirectLinkUpdateApplier(
     }
 
     override fun getUpdateInstaller(preparedUpdate: UpdatePreparer.PreparedUpdate): UpdateInstaller {
-        requireNotNull(preparedUpdate is UpdateDownloader.PreparedUpdateFile)
-        val downloadedFile = (preparedUpdate as UpdateDownloader.PreparedUpdateFile).file
+        require(preparedUpdate is UpdateDownloader.PreparedUpdateFile)
+        return createInstallerForFile(preparedUpdate.file)
+    }
+
+    private fun createInstallerForFile(downloadedFile: File): UpdateInstaller {
         return when {
             isArchiveFile(downloadedFile.name) -> {
                 val appFolderInArchive = when {
@@ -57,20 +84,22 @@ class DesktopDirectLinkUpdateApplier(
                 }
                 UpdateInstallerFromArchiveFile(
                     archiveFile = downloadedFile,
-                    installationFolder = installationFolder!!, // validated
+                    installationFolder = installationFolder!!,
                     appFolderInArchive = appFolderInArchive,
                     folderToExtractUpdate = File(updateFolder).resolve("extracted"),
                     logDir = logDir,
                 )
             }
 
-            isExeFile(downloadedFile.name) -> {
-                UpdateInstallerByWindowsExecutable(downloadedFile)
+            isExeFile(downloadedFile.name) && Platform.getCurrentPlatform() == Platform.Desktop.Windows -> {
+                UpdateInstallerByWindowsExecutable(
+                    executable = downloadedFile,
+                    installationFolder = installationFolder,
+                )
             }
 
             else -> {
-                // should not happen btw
-                error("can't install ${extension(downloadedFile.name)} format automatically! please update it manually!")
+                error("不支持的安装包格式：${downloadedFile.name}")
             }
         }
     }
@@ -81,10 +110,11 @@ class DesktopDirectLinkUpdateApplier(
 
 
     private fun isArchiveFile(name: String): Boolean {
-        return name.endsWith(".tar.gz") || name.endsWith(".zip")
+        val lower = name.lowercase()
+        return lower.endsWith(".tar.gz") || lower.endsWith(".tgz") || lower.endsWith(".zip")
     }
 
     private fun isExeFile(name: String): Boolean {
-        return name.endsWith(".exe")
+        return name.lowercase().endsWith(".exe")
     }
 }

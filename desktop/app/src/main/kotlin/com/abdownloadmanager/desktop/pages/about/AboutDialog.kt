@@ -32,7 +32,10 @@ fun ShowAboutDialog(appComponent: AppComponent) {
             },
             onRequestShowTranslators = {
                 appComponent.openTranslatorsPage()
-            }
+            },
+            onRequestCheckForUpdate = {
+                appComponent.updater.requestCheckForUpdate()
+            },
         )
     }
 }
@@ -42,6 +45,7 @@ fun AboutDialog(
     onClose: () -> Unit,
     onRequestShowOpenSourceLibraries: () -> Unit,
     onRequestShowTranslators: () -> Unit,
+    onRequestCheckForUpdate: () -> Unit = {},
 ) {
     CustomWindow(
         resizable = false,
@@ -65,7 +69,8 @@ fun AboutDialog(
         WindowIcon(MyIcons.info)
         AboutPage(
             onRequestShowOpenSourceLibraries = onRequestShowOpenSourceLibraries,
-            onRequestShowTranslators = onRequestShowTranslators
+            onRequestShowTranslators = onRequestShowTranslators,
+            onRequestCheckForUpdate = onRequestCheckForUpdate,
         )
     }
 }

@@ -30,6 +30,11 @@ class SingleInstanceManager private constructor(baseFolder: Path) {
         EnsureAppIsAwake.awakeTheApp()
     }
 
+    fun release() {
+        server.stop()
+        locker.release()
+    }
+
     companion object {
         private val instance by lazy {
             SingleInstanceManager(AppInfo.definedPaths.configDir)

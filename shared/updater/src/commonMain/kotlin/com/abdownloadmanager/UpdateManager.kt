@@ -1,10 +1,12 @@
 package com.abdownloadmanager
 
 import com.abdownloadmanager.updateapplier.UpdateApplier
+import com.abdownloadmanager.updateapplier.UpdateApplyState
 import com.abdownloadmanager.updatechecker.UpdateChecker
 import com.abdownloadmanager.updatechecker.UpdateInfo
 import ir.amirab.util.AppVersionTracker
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -18,13 +20,15 @@ sealed interface UpdateCheckStatus {
 
 class UpdateManager(
     private val updateChecker: UpdateChecker,
-    private val updateApplier: UpdateApplier,
+    val updateApplier: UpdateApplier,
     private val appVersionTracker: AppVersionTracker,
 ) {
     private var _newVersionData: MutableStateFlow<UpdateInfo?> = MutableStateFlow(null)
     val newVersionData = _newVersionData.asStateFlow()
     private val _updateCheckStatus: MutableStateFlow<UpdateCheckStatus> = MutableStateFlow(UpdateCheckStatus.IDLE)
     val updateCheckStatus = _updateCheckStatus.asStateFlow()
+    val updateApplyState: StateFlow<UpdateApplyState> = updateApplier.applyState
+
     suspend fun cleanDownloadedFiles() {
         runCatching {
             updateApplier.cleanup()
@@ -38,9 +42,27 @@ class UpdateManager(
     }
 
     suspend fun checkForUpdate(): UpdateInfo? {
+        return runCheck {
+            updateChecker.check()
+        }
+    }
+
+    suspend fun checkForUpdate(
+        includePreReleases: Boolean,
+        allowSameOrDowngrade: Boolean = false,
+    ): UpdateInfo? {
+        return runCheck {
+            updateChecker.check(
+                includePreReleases = includePreReleases,
+                allowSameOrDowngrade = allowSameOrDowngrade,
+            )
+        }
+    }
+
+    private suspend fun runCheck(block: suspend () -> UpdateInfo?): UpdateInfo? {
         val newUpdateCheck = try {
             _updateCheckStatus.update { UpdateCheckStatus.Checking }
-            val checkedData = updateChecker.check()
+            val checkedData = block()
             _updateCheckStatus.value = if (checkedData == null) {
                 UpdateCheckStatus.NoUpdate
             } else {
@@ -62,7 +84,4 @@ class UpdateManager(
             }
         }
     }
-
-    // TODO add onAfter update installed
-    // ...
 }

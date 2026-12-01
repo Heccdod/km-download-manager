@@ -57,6 +57,8 @@ class AppSettingsStorage(
     override val useRelativeDateTime = from(AppSettingsModel.useRelativeDateTime)
     val useSystemTray = from(AppSettingsModel.useSystemTray)
     val silentDownloadNotificationOnly = from(AppSettingsModel.silentDownloadNotificationOnly)
+    val autoCheckForUpdates = from(AppSettingsModel.autoCheckForUpdates)
+    val receivePreReleaseUpdates = from(AppSettingsModel.receivePreReleaseUpdates)
     override val threadCount = from(AppSettingsModel.threadCount)
     override val maxConcurrentDownloads = from(AppSettingsModel.maxConcurrentDownloads)
     override val dynamicPartCreation = from(AppSettingsModel.dynamicPartCreation)
