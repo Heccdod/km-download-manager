@@ -32,9 +32,13 @@ import com.abdownloadmanager.shared.util.rememberChild
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
 import com.abdownloadmanager.shared.util.ui.myColors
 import ir.amirab.util.ifThen
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun HomeWindow(
@@ -108,12 +112,21 @@ private fun HomeWindow(
                 }
             },
         ) {
-            LaunchedEffect(windowState.sizeOrNull) {
-                if (windowState.isMinimizedOrNull == false && windowState.placementOrNull == WindowPlacement.Floating) {
-                    windowState.sizeOrNull?.let {
-                        homeComponent.setWindowSize(it)
+            @OptIn(FlowPreview::class)
+            LaunchedEffect(windowState) {
+                snapshotFlow {
+                    if (windowState.isMinimizedOrNull == false && windowState.placementOrNull == WindowPlacement.Floating) {
+                        windowState.sizeOrNull
+                    } else {
+                        null
                     }
                 }
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .debounce(150.milliseconds)
+                    .collect {
+                        homeComponent.setWindowSize(it)
+                    }
             }
             LaunchedEffect(windowState) {
                 snapshotFlow { windowState.placementOrNull }

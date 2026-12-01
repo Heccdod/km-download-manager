@@ -90,19 +90,18 @@ fun DownloadList(
     ShowDownloadOptions(
         downloadOptions, onRequestCloseOption
     )
-    val isALlSelected by derivedStateOf {
-        val list = downloadList
-        if (list.isEmpty()) {
-            false
-        } else {
-            list.map { it.id }.all {
-                it in selectionList
-            }
-        }
+    val selectionSet = remember(selectionList) {
+        selectionList.toHashSet()
+    }
+    val isALlSelected = remember(downloadList, selectionSet) {
+        downloadList.isNotEmpty() && downloadList.all { it.id in selectionSet }
     }
 
     val listToBeDragged by rememberUpdatedState(
-        downloadList.filter { it.id in selectionList }
+        remember(downloadList, selectionSet) {
+            if (selectionSet.isEmpty()) emptyList()
+            else downloadList.filter { it.id in selectionSet }
+        }
     )
 
     val tableInteractionSource = remember { MutableInteractionSource() }
@@ -116,12 +115,15 @@ fun DownloadList(
     }
 
     val windowInfo = LocalWindowInfo.current
-    CompositionLocalProvider(
-        LocalDownloadListContext provides DownloadListContext(
+    val downloadListContext = remember(onNewSelection, downloadList, isALlSelected) {
+        DownloadListContext(
             onNewSelection,
             downloadList,
             isALlSelected,
         )
+    }
+    CompositionLocalProvider(
+        LocalDownloadListContext provides downloadListContext
     ) {
         val itemHorizontalPadding = 16.dp
         Table(
@@ -163,13 +165,13 @@ fun DownloadList(
                 MyStyledTableHeader(itemHorizontalPadding = itemHorizontalPadding, content = it)
             },
             wrapItem = { _, item, rowContent ->
-                val isSelected = selectionList.contains(item.id)
+                val isSelected = item.id in selectionSet
                 var shouldWaitForSecondClick by remember {
                     mutableStateOf(false)
                 }
-                LaunchedEffect(shouldWaitForSecondClick) {
-                    delay(DOUBLE_CLICK_DELAY.milliseconds)
-                    if (shouldWaitForSecondClick) {
+                if (shouldWaitForSecondClick) {
+                    LaunchedEffect(Unit) {
+                        delay(DOUBLE_CLICK_DELAY.milliseconds)
                         shouldWaitForSecondClick = false
                     }
                 }

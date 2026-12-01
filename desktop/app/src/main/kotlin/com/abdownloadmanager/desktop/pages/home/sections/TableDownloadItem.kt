@@ -10,7 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,12 +35,20 @@ import ir.amirab.downloader.monitor.ProcessingDownloadItemState
 import ir.amirab.downloader.utils.ExceptionUtils
 import ir.amirab.util.compose.resources.MyStringResource
 import ir.amirab.util.compose.resources.myStringResource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
 import kotlinx.datetime.periodUntil
 import kotlinx.datetime.toLocalDateTime
+import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -145,36 +155,51 @@ fun DateFinishedCell(
     DateCell(itemState, dateSelector = IDownloadItemState::completeTime)
 }
 
+/**
+ * 全局共享相对时间时钟：避免为列表每一行启动独立协程定时器
+ */
+private object RelativeTimeClock {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val secondTickFlow: StateFlow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(1.seconds)
+        }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 1_000L), System.currentTimeMillis())
+
+    val minuteTickFlow: StateFlow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30.seconds)
+        }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 1_000L), System.currentTimeMillis())
+}
+
 @Composable
 fun DateCell(
     itemState: IDownloadItemState,
     dateSelector: (IDownloadItemState) -> Long
 ) {
-    var dateString by remember { mutableStateOf("") }
     val useRelativeDateTime = LocalUseRelativeDateTime.current
-
     val date = dateSelector(itemState)
-    LaunchedEffect(
-        date,
-        useRelativeDateTime,
-    ) {
-        if (date <= 0L) {
-            // don't show date for 0 and negative values
-            dateString = ""
-            return@LaunchedEffect
+    val dateString = if (date <= 0L) {
+        ""
+    } else if (useRelativeDateTime) {
+        val isRecent = abs(System.currentTimeMillis() - date) < 60_000L
+        val nowMs by (if (isRecent) RelativeTimeClock.secondTickFlow else RelativeTimeClock.minuteTickFlow)
+            .collectAsState()
+        remember(date, nowMs) {
+            val instant = Instant.fromEpochMilliseconds(date)
+            val now = Instant.fromEpochMilliseconds(nowMs)
+            val period = now.periodUntil(instant, TimeZone.UTC)
+            prettifyRelativeTime(period)
         }
-        val instant = Instant.fromEpochMilliseconds(date)
-        if (useRelativeDateTime) {
-            while (isActive) {
-                val now = Clock.System.now()
-                val period = now.periodUntil(instant, TimeZone.UTC)
-                val relativeTime = prettifyRelativeTime(period)
-                dateString = relativeTime
-                delay(1.seconds)
-            }
-        } else {
+    } else {
+        remember(date) {
+            val instant = Instant.fromEpochMilliseconds(date)
             val dateTime = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-            dateString = dateTime.format(MyDateAndTimeFormats.fullDateTime)
+            dateTime.format(MyDateAndTimeFormats.fullDateTime)
         }
     }
     Text(
@@ -183,7 +208,6 @@ fun DateCell(
         fontSize = myTextSizes.base,
         overflow = TextOverflow.Ellipsis,
     )
-
 }
 
 @Composable
@@ -480,16 +504,20 @@ private fun ProgressStatus(
     ) {
         if (percent != null) {
             val w = (percent / 100f).coerceIn(0f..1f)
-            Spacer(
+            val animatedProgress = animateFloatAsState(w, tween(100))
+            Box(
                 Modifier
+                    .fillMaxWidth()
                     .height(5.dp)
-                    .fillMaxWidth(
-                        animateFloatAsState(
-                            w,
-                            tween(100)
-                        ).value
-                    )
-                    .background(background)
+                    .drawBehind {
+                        val fraction = animatedProgress.value.coerceIn(0f, 1f)
+                        if (fraction > 0f) {
+                            drawRect(
+                                brush = background,
+                                size = Size(size.width * fraction, size.height),
+                            )
+                        }
+                    }
             )
         }
     }

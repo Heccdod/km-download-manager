@@ -72,8 +72,9 @@ fun <T, C : TableCell<T>> Table(
     val cellOrder by tableState.order.collectAsState()
 
     val cells = remember(visibleCells, cellOrder) {
+        val visibleSet = visibleCells.toHashSet()
         cellOrder.filter {
-            it in visibleCells
+            it in visibleSet
         }
     }
 
@@ -118,8 +119,8 @@ fun <T, C : TableCell<T>> Table(
                                 cells.forEach { cell ->
                                     val delta = scope.deltaWidthFraction(cell.size)
                                     val shouldResizeWidthOnResizeTable = scope.getIsResizeCellOnResizeTable()
-                                    LaunchedEffect(cell.size, delta) {
-                                        if (shouldResizeWidthOnResizeTable && cell.size is CellSize.Resizeable) {
+                                    if (shouldResizeWidthOnResizeTable && cell.size is CellSize.Resizeable) {
+                                        LaunchedEffect(cell.size, delta) {
                                             tableState.onCellSizeChanged(cell) { it * delta }
                                         }
                                     }

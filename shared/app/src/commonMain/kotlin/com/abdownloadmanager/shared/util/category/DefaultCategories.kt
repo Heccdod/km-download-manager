@@ -3,18 +3,53 @@ package com.abdownloadmanager.shared.util.category
 import com.abdownloadmanager.shared.util.ui.IMyIcons
 import ir.amirab.util.compose.IconSource
 import java.io.File
+import kotlin.concurrent.Volatile
 
 class DefaultCategories(
     private val icons: IMyIcons,
     private val getDefaultDownloadFolder: () -> String,
 ) {
+    private class CachedSnapshot(
+        val folder: String,
+        val categories: List<Category>,
+        val extToCategory: Map<String, Category>,
+    )
+
+    @Volatile
+    private var snapshot: CachedSnapshot? = null
+
+    private fun getSnapshot(): CachedSnapshot {
+        val folder = getDefaultDownloadFolder()
+        val cached = snapshot
+        if (cached != null && cached.folder == folder) {
+            return cached
+        }
+        val categories = buildDefaultCategories(folder)
+        val extMap = buildMap<String, Category> {
+            categories.forEach { category ->
+                category.acceptedFileTypes.forEach { ext ->
+                    putIfAbsent(ext.lowercase(), category)
+                }
+            }
+        }
+        val next = CachedSnapshot(folder, categories, extMap)
+        snapshot = next
+        return next
+    }
 
     fun getCategoryOfFileName(name: String): Category? {
-        return getDefaultCategories()
-            .firstOrNull { it.acceptFileName(name) }
+        val snap = getSnapshot()
+        val dotIdx = name.lastIndexOf('.')
+        if (dotIdx < 0 || dotIdx == name.lastIndex) return null
+        val ext = name.substring(dotIdx + 1).lowercase()
+        return snap.extToCategory[ext]
     }
 
     fun getDefaultCategories(): List<Category> {
+        return getSnapshot().categories
+    }
+
+    private fun buildDefaultCategories(defaultFolder: String): List<Category> {
         fun IconSource.toUri(): String {
             return requireNotNull(uri) {
                 "It seems that we use an icon that does not have uri"
@@ -22,7 +57,7 @@ class DefaultCategories(
         }
 
         fun relative(path: String): String {
-            return File(getDefaultDownloadFolder(), path).path
+            return File(defaultFolder, path).path
         }
 
         val compressed = Category(

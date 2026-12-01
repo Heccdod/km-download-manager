@@ -42,11 +42,15 @@ import ir.amirab.util.coroutines.combine
 import ir.amirab.util.flow.combineStateFlows
 import ir.amirab.util.flow.mapStateFlow
 import ir.amirab.util.osfileutil.FileUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -260,9 +264,9 @@ abstract class BaseHomeComponent(
 
 
     val activeDownloadCountFlow = downloadSystem.downloadMonitor.activeDownloadCount
-    val globalSpeedFlow = downloadSystem.downloadMonitor.activeDownloadListFlow.map {
-        it.sumOf { it.speed }
-    }
+    val globalSpeedFlow = downloadSystem.downloadMonitor.activeDownloadListFlow
+        .map { it.sumOf { item -> item.speed } }
+        .distinctUntilChanged()
 
 
     val activeDownloadList = downloadSystem.downloadMonitor.activeDownloadListFlow
@@ -292,28 +296,38 @@ abstract class BaseHomeComponent(
         snapshotFlow { filterState.queueFilter },
     ) { textToSearch, activeDownloads, completeDownloads, categoryFilter, statusFilter, queueFilter ->
         val isSearching = textToSearch.isNotBlank()
-        val allowedList = categoryFilter?.items ?: queueFilter?.queueItems
+        val allowedSet = (categoryFilter?.items ?: queueFilter?.queueItems)?.toHashSet()
         (activeDownloads + completeDownloads)
             .filter {
-                val statusAccepted = filterState.statusFilter.accept(it)
-                val itemIsInAllowedList = allowedList?.contains(it.id) ?: true
+                val statusAccepted = statusFilter.accept(it)
+                val itemIsInAllowedList = allowedSet?.contains(it.id) ?: true
                 val searchAccepted = if (isSearching) {
-                    it.name.contains(filterState.textToSearch, ignoreCase = true)
+                    it.name.contains(textToSearch, ignoreCase = true)
                 } else true
                 itemIsInAllowedList && statusAccepted && searchAccepted
             }
-            // when restart a completed download item there is a duplication in list
-            // so make sure to not pass bad data to download list table as it has item.id as key
+            // 重新开始已完成任务时列表中可能短暂重复，需按 id 去重避免 LazyColumn key 冲突
             .distinctBy { it.id }
     }
+        .flowOn(Dispatchers.Default)
         .withResumedLifecycle()
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val downloadListCount: StateFlow<Int> = downloadList
+        .map { it.size }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, 0)
 
 
     init {
         downloadList.onEach { downloads ->
-            _selectionList.value = selectionList.value.filter { previouslySelectedItem ->
-                downloads.any { it.id == previouslySelectedItem }
+            val currentSelection = selectionList.value
+            if (currentSelection.isNotEmpty()) {
+                val downloadIds = downloads.mapTo(HashSet(downloads.size)) { it.id }
+                val retained = currentSelection.filter { it in downloadIds }
+                if (retained.size != currentSelection.size) {
+                    _selectionList.value = retained
+                }
             }
         }.launchIn(scope)
 
@@ -333,11 +347,11 @@ abstract class BaseHomeComponent(
         selectionList,
         downloadList,
     ) { selectionList, downloadList ->
-        val ids = selectionList
-        ids.mapNotNull { id ->
-            downloadList.find {
-                it.id == id
-            }
+        if (selectionList.isEmpty()) {
+            emptyList()
+        } else {
+            val byId = downloadList.associateBy { it.id }
+            selectionList.mapNotNull { byId[it] }
         }
     }
 

@@ -81,7 +81,6 @@ import java.io.File
 
 @Composable
 fun HomePage(component: HomeComponent) {
-    val listState by component.downloadList.collectAsState()
     var isDragging by remember { mutableStateOf(false) }
 
     var showDeletePromptState by remember {
@@ -136,8 +135,9 @@ fun HomePage(component: HomeComponent) {
 
                     is BaseHomeComponent.Effects.Common.ScrollToDownloadItem -> {
                         val id = effect.downloadId
+                        val currentList = component.downloadList.value
                         val positionOrNull = tableState
-                            .getItemPosition(listState) { it.id == id }
+                            .getItemPosition(currentList) { it.id == id }
                             .takeIf { it != -1 }
                         positionOrNull?.let { index ->
                             if (effect.skipIfVisible) {
@@ -345,37 +345,14 @@ fun HomePage(component: HomeComponent) {
                             iconOverrides = toolbarIconOverrides,
                         )
                     }
-                    var lastSelected by remember { mutableStateOf(null as Long?) }
-                    DownloadList(
+                    DownloadListSection(
+                        component = component,
+                        tableState = tableState,
+                        lazyListState = lazyListState,
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
                             .fillMaxWidth()
                             .weight(1f),
-                        downloadList = listState,
-                        downloadOptions = component.downloadOptions.collectAsState().value,
-                        onRequestCloseOption = {
-                            component.onRequestCloseDownloadItemOption()
-                        },
-                        onRequestOpenOption = { itemState ->
-                            component.onRequestOpenDownloadItemOption(itemState)
-                        },
-                        selectionList = component.selectionList.collectAsState().value,
-                        onItemSelectionChange = { id, checked ->
-                            lastSelected = id
-                            component.onItemSelectionChange(id, checked)
-                        },
-                        onRequestOpenDownload = {
-                            component.openFileOrShowProperties(it)
-                        },
-                        onNewSelection = {
-                            component.newSelection(ids = it)
-                        },
-                        lastSelectedId = lastSelected,
-                        tableState = tableState,
-                        fileIconProvider = component.fileIconProvider,
-                        categoryManager = component.categoryManager,
-                        lazyListState = lazyListState,
-                        failedDownloadReasons = component.failedDownloads.collectAsState().value,
                     )
                     Spacer(
                         Modifier
@@ -837,17 +814,55 @@ private fun HomeMenuBar(
 }
 
 @Composable
+private fun DownloadListSection(
+    component: HomeComponent,
+    tableState: com.abdownloadmanager.shared.ui.widget.table.customtable.TableState<ir.amirab.downloader.monitor.IDownloadItemState, com.abdownloadmanager.desktop.pages.home.sections.DownloadListCells>,
+    lazyListState: androidx.compose.foundation.lazy.LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val listState by component.downloadList.collectAsState()
+    var lastSelected by remember { mutableStateOf(null as Long?) }
+    DownloadList(
+        modifier = modifier,
+        downloadList = listState,
+        downloadOptions = component.downloadOptions.collectAsState().value,
+        onRequestCloseOption = {
+            component.onRequestCloseDownloadItemOption()
+        },
+        onRequestOpenOption = { itemState ->
+            component.onRequestOpenDownloadItemOption(itemState)
+        },
+        selectionList = component.selectionList.collectAsState().value,
+        onItemSelectionChange = { id, checked ->
+            lastSelected = id
+            component.onItemSelectionChange(id, checked)
+        },
+        onRequestOpenDownload = {
+            component.openFileOrShowProperties(it)
+        },
+        onNewSelection = {
+            component.newSelection(ids = it)
+        },
+        lastSelectedId = lastSelected,
+        tableState = tableState,
+        fileIconProvider = component.fileIconProvider,
+        categoryManager = component.categoryManager,
+        lazyListState = lazyListState,
+        failedDownloadReasons = component.failedDownloads.collectAsState().value,
+    )
+}
+
+@Composable
 private fun Footer(component: HomeComponent) {
     Row(
         modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val selectionCount = component.selectionList.collectAsState().value.size
-        val totalCount = component.downloadList.collectAsState().value.size
-
-        val selectionSize by component.selectionContentSize.collectAsState()
+        val totalCount by component.downloadListCount.collectAsState()
 
         if (selectionCount > 0) {
+            val selectionSize by component.selectionContentSize.collectAsState()
             FooterItem(
                 MyIcons.check,
                 value = "$selectionCount",
@@ -865,18 +880,22 @@ private fun Footer(component: HomeComponent) {
             }
         }
 
-
         Spacer(Modifier.weight(1f))
-        val activeCount by component.activeDownloadCountFlow.collectAsState()
-        FooterItem(MyIcons.activeCount, activeCount.toString(), "")
-        val speed by component.globalSpeedFlow.collectAsState(0)
-        val speedWithUnit = convertPositiveBytesToSizeUnit(speed, LocalSpeedUnit.current)
-        if (speedWithUnit != null) {
-            Spacer(Modifier.width(4.dp))
-            val speedText = speedWithUnit.formatedValue()
-            val unitText = speedWithUnit.unit.toString() + "/s"
-            FooterItem(MyIcons.speed, speedText, unitText)
-        }
+        FooterActiveSpeedSection(component)
+    }
+}
+
+@Composable
+private fun FooterActiveSpeedSection(component: HomeComponent) {
+    val activeCount by component.activeDownloadCountFlow.collectAsState()
+    FooterItem(MyIcons.activeCount, activeCount.toString(), "")
+    val speed by component.globalSpeedFlow.collectAsState(0L)
+    val speedWithUnit = convertPositiveBytesToSizeUnit(speed, LocalSpeedUnit.current)
+    if (speedWithUnit != null) {
+        Spacer(Modifier.width(4.dp))
+        val speedText = speedWithUnit.formatedValue()
+        val unitText = speedWithUnit.unit.toString() + "/s"
+        FooterItem(MyIcons.speed, speedText, unitText)
     }
 }
 

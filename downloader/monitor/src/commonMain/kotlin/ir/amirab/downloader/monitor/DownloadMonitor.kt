@@ -111,28 +111,36 @@ class DownloadMonitor(
         speedMeterJob = scope.launch {
             var lastWrites = mapOf<Long, Long>()
             while (isActive) {
-                val newWrites = downloadManager.downloadJobs.associate {
+                val jobs = downloadManager.downloadJobs
+                val hasAnyActive = jobs.any { it.status.value is DownloadJobStatus.IsActive }
+                if (!hasAnyActive) {
+                    if (lastWrites.isNotEmpty()) {
+                        lastWrites = emptyMap()
+                    }
+                    if (downloadSpeedFlow.value.speed.isNotEmpty()) {
+                        downloadSpeedFlow.value = SpeedAtTime.empty()
+                    }
+                    delay(1.seconds)
+                    continue
+                }
+                val newWrites = jobs.associate {
                     it.id to it.getDownloadedSize()
                 }
                 downloadSpeedFlow.value = SpeedAtTime(
                     newWrites.mapValues { (id, newWrite) ->
                         val lastWrittenData = lastWrites.getOrElse(id) { null }
-                        val newSpeed = when {
+                        when {
                             lastWrittenData != null -> {
                                 if (newWrite < lastWrittenData) {
-                                    // maybe download was restarted our lastWrittenData is not valid anymore
+                                    // 下载重启或重置时，以当前写入量为新基线
                                     newWrite
                                 } else {
                                     newWrite - lastWrittenData
                                 }
                             }
 
-                            else -> {
-                                // this item seen for the first time
-                                0
-                            }
+                            else -> 0L
                         }
-                        newSpeed
                     }
                 )
                 lastWrites = newWrites
@@ -257,8 +265,13 @@ class DownloadMonitor(
             downloadManager.listOfJobsEvents.map { },
             downloadSpeedFlow,
             headlessQueuePendingItemsFlow,
-            intervalFlow(500.milliseconds)
+            intervalFlow(500.milliseconds).filter {
+                downloadManager.downloadJobs.any { job ->
+                    job.status.value is DownloadJobStatus.IsActive
+                }
+            }
         ).onEach {
+            val pendingIds = headlessQueuePendingItemsFlow.value.toHashSet()
             val newList = downloadManager.downloadJobs.filter {
                 it.status.value != DownloadJobStatus.Finished
             }.map {
@@ -266,7 +279,7 @@ class DownloadMonitor(
                 val speed = if (status is DownloadJobStatus.IsActive) {
                     getSpeedOf(it.id)
                 } else 0L
-                val isWaiting = headlessQueuePendingItemsFlow.value.contains(it.id)
+                val isWaiting = pendingIds.contains(it.id)
                 downloadItemStateFactory.createProcessingDownloadItemState(
                     ProcessingDownloadItemFactoryInputs(
                         downloadJob = it,
@@ -275,7 +288,9 @@ class DownloadMonitor(
                     )
                 )
             }
-            activeDownloadListFlow.update { newList }
+            if (activeDownloadListFlow.value != newList) {
+                activeDownloadListFlow.value = newList
+            }
         }
             .launchIn(scope)
     }
