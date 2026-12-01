@@ -3,118 +3,391 @@ package com.abdownloadmanager.resources.icons
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.PathData
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+
+private fun PathBuilder.roundedRect(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    radius: Float,
+) {
+    val c = radius * 0.55228475f
+    moveTo(left + radius, top)
+    horizontalLineTo(right - radius)
+    curveTo(right - radius + c, top, right, top + radius - c, right, top + radius)
+    verticalLineTo(bottom - radius)
+    curveTo(right, bottom - radius + c, right - radius + c, bottom, right - radius, bottom)
+    horizontalLineTo(left + radius)
+    curveTo(left + radius - c, bottom, left, bottom - radius + c, left, bottom - radius)
+    verticalLineTo(top + radius)
+    curveTo(left, top + radius - c, left + radius - c, top, left + radius, top)
+    close()
+}
+
+private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
+    val c = r * 0.55228475f
+    moveTo(cx, cy - r)
+    curveTo(cx + c, cy - r, cx + r, cy - c, cx + r, cy)
+    curveTo(cx + r, cy + c, cx + c, cy + r, cx, cy + r)
+    curveTo(cx - c, cy + r, cx - r, cy + c, cx - r, cy)
+    curveTo(cx - r, cy - c, cx - c, cy - r, cx, cy - r)
+    close()
+}
 
 val ABDMIcons.AppIcon: ImageVector
     get() {
         if (_AppIcon != null) {
             return _AppIcon!!
         }
+        val squircleClip = PathData { roundedRect(16f, 16f, 496f, 496f, 112f) }
         _AppIcon = ImageVector.Builder(
             name = "AppIcon",
             defaultWidth = 48.dp,
             defaultHeight = 48.dp,
-            viewportWidth = 48f,
-            viewportHeight = 48f
+            viewportWidth = 512f,
+            viewportHeight = 512f
         ).apply {
+            // 深空曜石圆角底座
             path(
                 fill = Brush.linearGradient(
                     colorStops = arrayOf(
-                        0f to Color(0xFFC631FF),
-                        1f to Color(0xFF4DC4FE)
+                        0f to Color(0xFF141C32),
+                        0.48f to Color(0xFF0A0F1E),
+                        1f to Color(0xFF050710)
                     ),
-                    start = Offset(50.062f, 23.014f),
-                    end = Offset(-1.681f, 23.014f)
-                ),
-                pathFillType = PathFillType.EvenOdd
+                    start = Offset(73.6f, 54.4f),
+                    end = Offset(438.4f, 467.2f)
+                )
             ) {
-                moveTo(26.89f, 0.892f)
-                curveTo(26.89f, 0.399f, 26.51f, 0f, 26.04f, 0f)
-                horizontalLineTo(21.96f)
-                curveTo(21.49f, 0f, 21.11f, 0.399f, 21.11f, 0.892f)
-                verticalLineTo(17.84f)
-                curveTo(21.11f, 18.333f, 20.729f, 18.732f, 20.26f, 18.732f)
-                horizontalLineTo(18.851f)
-                curveTo(18.16f, 18.732f, 17.758f, 19.552f, 18.16f, 20.143f)
-                lineTo(23.308f, 27.706f)
-                curveTo(23.647f, 28.205f, 24.353f, 28.205f, 24.692f, 27.706f)
-                lineTo(29.84f, 20.143f)
-                curveTo(30.242f, 19.552f, 29.84f, 18.732f, 29.149f, 18.732f)
-                horizontalLineTo(27.74f)
-                curveTo(27.271f, 18.732f, 26.89f, 18.333f, 26.89f, 17.84f)
-                verticalLineTo(0.892f)
-                close()
-                moveTo(1.827f, 33.184f)
-                curveTo(0.621f, 30.273f, 0f, 27.152f, 0f, 24f)
-                horizontalLineTo(7.201f)
-                curveTo(9.804f, 24f, 11.831f, 26.188f, 12.827f, 28.592f)
-                curveTo(13.43f, 30.048f, 14.314f, 31.371f, 15.428f, 32.485f)
-                curveTo(16.543f, 33.6f, 17.866f, 34.484f, 19.322f, 35.087f)
-                curveTo(20.777f, 35.69f, 22.338f, 36f, 23.914f, 36f)
-                curveTo(25.49f, 36f, 27.05f, 35.69f, 28.506f, 35.087f)
-                curveTo(29.962f, 34.484f, 31.285f, 33.6f, 32.399f, 32.485f)
-                curveTo(33.513f, 31.371f, 34.397f, 30.048f, 35f, 28.592f)
-                curveTo(35.996f, 26.188f, 38.023f, 24f, 40.626f, 24f)
-                horizontalLineTo(48f)
-                curveTo(48f, 27.152f, 47.379f, 30.273f, 46.173f, 33.184f)
-                curveTo(44.967f, 36.096f, 43.199f, 38.742f, 40.971f, 40.971f)
-                curveTo(38.742f, 43.199f, 36.096f, 44.967f, 33.184f, 46.173f)
-                curveTo(30.273f, 47.379f, 27.152f, 48f, 24f, 48f)
-                curveTo(20.848f, 48f, 17.727f, 47.379f, 14.816f, 46.173f)
-                curveTo(11.904f, 44.967f, 9.258f, 43.199f, 7.029f, 40.971f)
-                curveTo(4.801f, 38.742f, 3.033f, 36.096f, 1.827f, 33.184f)
-                close()
-                moveTo(11.772f, 5.211f)
-                curveTo(11.126f, 5.731f, 11.016f, 6.686f, 11.525f, 7.345f)
-                curveTo(12.035f, 8.003f, 12.971f, 8.116f, 13.617f, 7.596f)
-                lineTo(15.808f, 5.832f)
-                curveTo(16.454f, 5.312f, 16.564f, 4.357f, 16.055f, 3.698f)
-                curveTo(15.545f, 3.039f, 14.609f, 2.927f, 13.963f, 3.447f)
-                lineTo(11.772f, 5.211f)
-                close()
-                moveTo(36.468f, 5.211f)
-                curveTo(37.114f, 5.731f, 37.224f, 6.686f, 36.715f, 7.345f)
-                curveTo(36.205f, 8.003f, 35.269f, 8.116f, 34.623f, 7.596f)
-                lineTo(32.432f, 5.832f)
-                curveTo(31.786f, 5.312f, 31.676f, 4.357f, 32.185f, 3.698f)
-                curveTo(32.695f, 3.039f, 33.631f, 2.927f, 34.277f, 3.447f)
-                lineTo(36.468f, 5.211f)
-                close()
-                moveTo(4.543f, 17.654f)
-                curveTo(3.778f, 17.346f, 3.403f, 16.464f, 3.704f, 15.683f)
-                lineTo(4.728f, 13.033f)
-                curveTo(5.03f, 12.253f, 5.895f, 11.87f, 6.66f, 12.177f)
-                curveTo(7.425f, 12.485f, 7.8f, 13.368f, 7.499f, 14.148f)
-                lineTo(6.475f, 16.798f)
-                curveTo(6.173f, 17.578f, 5.308f, 17.962f, 4.543f, 17.654f)
-                close()
-                moveTo(44.536f, 15.683f)
-                curveTo(44.838f, 16.464f, 44.462f, 17.346f, 43.697f, 17.654f)
-                curveTo(42.932f, 17.962f, 42.067f, 17.578f, 41.765f, 16.798f)
-                lineTo(40.741f, 14.148f)
-                curveTo(40.44f, 13.368f, 40.815f, 12.485f, 41.58f, 12.177f)
-                curveTo(42.345f, 11.87f, 43.21f, 12.253f, 43.512f, 13.033f)
-                lineTo(44.536f, 15.683f)
-                close()
+                roundedRect(16f, 16f, 496f, 496f, 112f)
             }
+
+            group(clipPathData = squircleClip) {
+                // 暗黑环境青蓝/赛博紫反射光晕
+                path(
+                    fill = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x3800F5D4),
+                            0.55f to Color(0x1200BBF9),
+                            1f to Color(0x0000BBF9)
+                        ),
+                        center = Offset(380.8f, 121.6f),
+                        radius = 230.4f
+                    )
+                ) {
+                    moveTo(16f, 16f)
+                    horizontalLineTo(496f)
+                    verticalLineTo(496f)
+                    horizontalLineTo(16f)
+                    close()
+                }
+                path(
+                    fill = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x3D9B5DE5),
+                            0.55f to Color(0x144361EE),
+                            1f to Color(0x004361EE)
+                        ),
+                        center = Offset(371.2f, 400f),
+                        radius = 240f
+                    )
+                ) {
+                    moveTo(16f, 16f)
+                    horizontalLineTo(496f)
+                    verticalLineTo(496f)
+                    horizontalLineTo(16f)
+                    close()
+                }
+
+                // 背景径向脉冲细环
+                path(
+                    stroke = SolidColor(Color(0x1438F9D7)),
+                    strokeLineWidth = 1.2f,
+                ) {
+                    circle(212f, 252f, 148f)
+                }
+                path(
+                    stroke = SolidColor(Color(0x178B5CF6)),
+                    strokeLineWidth = 1.2f,
+                ) {
+                    circle(212f, 252f, 212f)
+                }
+
+                // 多线程并发下载流光残影（右上切入）
+                path(
+                    stroke = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x0064FFDA),
+                            0.5f to Color(0x5248CAE4),
+                            1f to Color(0x8D64FFDA)
+                        ),
+                        start = Offset(428f, 88f),
+                        end = Offset(366f, 146f)
+                    ),
+                    strokeLineWidth = 5f,
+                    strokeLineCap = StrokeCap.Round
+                ) {
+                    moveTo(428f, 88f)
+                    lineTo(366f, 146f)
+                }
+                path(
+                    stroke = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x0064FFDA),
+                            0.5f to Color(0x3648CAE4),
+                            1f to Color(0x5C64FFDA)
+                        ),
+                        start = Offset(444f, 128f),
+                        end = Offset(394f, 174f)
+                    ),
+                    strokeLineWidth = 3.5f,
+                    strokeLineCap = StrokeCap.Round
+                ) {
+                    moveTo(444f, 128f)
+                    lineTo(394f, 174f)
+                }
+                path(
+                    stroke = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x0064FFDA),
+                            0.5f to Color(0x3B48CAE4),
+                            1f to Color(0x6664FFDA)
+                        ),
+                        start = Offset(378f, 62f),
+                        end = Offset(338f, 99f)
+                    ),
+                    strokeLineWidth = 3.5f,
+                    strokeLineCap = StrokeCap.Round
+                ) {
+                    moveTo(378f, 62f)
+                    lineTo(338f, 99f)
+                }
+
+                // 左侧 I：超导下载主干立柱 + 玻璃折面 + 下行光轨箭头
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0xFF64FFDA),
+                            0.46f to Color(0xFF00C8FF),
+                            1f to Color(0xFF2557FF)
+                        ),
+                        start = Offset(158f, 100f),
+                        end = Offset(158f, 390f)
+                    )
+                ) {
+                    moveTo(128f, 128f)
+                    curveTo(128f, 119f, 132f, 112f, 139f, 107f)
+                    lineTo(154f, 98f)
+                    curveTo(160f, 94f, 168f, 94f, 174f, 96f)
+                    lineTo(182f, 99f)
+                    curveTo(186f, 101f, 188f, 106f, 188f, 112f)
+                    lineTo(188f, 376f)
+                    curveTo(188f, 384f, 182f, 390f, 174f, 390f)
+                    lineTo(142f, 390f)
+                    curveTo(134f, 390f, 128f, 384f, 128f, 376f)
+                    close()
+                }
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x75FFFFFF),
+                            0.45f to Color(0x1AFFFFFF),
+                            1f to Color(0x00FFFFFF)
+                        ),
+                        start = Offset(128f, 100f),
+                        end = Offset(188f, 390f)
+                    )
+                ) {
+                    moveTo(128f, 128f)
+                    curveTo(128f, 119f, 132f, 112f, 139f, 107f)
+                    lineTo(154f, 98f)
+                    curveTo(158f, 95f, 163f, 94f, 168f, 95f)
+                    lineTo(156f, 390f)
+                    lineTo(142f, 390f)
+                    curveTo(134f, 390f, 128f, 384f, 128f, 376f)
+                    close()
+                }
+                path(
+                    stroke = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x26FFFFFF),
+                            0.55f to Color(0xE0A5FFF0),
+                            1f to Color(0xFFFFFFFF)
+                        ),
+                        start = Offset(158f, 144f),
+                        end = Offset(158f, 332f)
+                    ),
+                    strokeLineWidth = 7f,
+                    strokeLineCap = StrokeCap.Round
+                ) {
+                    moveTo(158f, 144f)
+                    lineTo(158f, 332f)
+                }
+                path(
+                    stroke = SolidColor(Color(0xF2FFFFFF)),
+                    strokeLineWidth = 6.5f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round
+                ) {
+                    moveTo(145f, 318f)
+                    lineTo(158f, 336f)
+                    lineTo(171f, 318f)
+                }
+
+                // 右下加速冲刺翼 \
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0xFF3B82F6),
+                            0.52f to Color(0xFF7C3AED),
+                            1f to Color(0xFFE040FB)
+                        ),
+                        start = Offset(214f, 234f),
+                        end = Offset(380f, 388f)
+                    )
+                ) {
+                    moveTo(228f, 242f)
+                    lineTo(268f, 214f)
+                    lineTo(380f, 368f)
+                    curveTo(386f, 376f, 381f, 390f, 370f, 390f)
+                    lineTo(316f, 390f)
+                    curveTo(309f, 390f, 303f, 386f, 299f, 380f)
+                    lineTo(218f, 266f)
+                    curveTo(213f, 259f, 219f, 248f, 228f, 242f)
+                    close()
+                }
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x6BFFFFFF),
+                            0.65f to Color(0x24F0ABFC),
+                            1f to Color(0x00FFFFFF)
+                        ),
+                        start = Offset(220f, 240f),
+                        end = Offset(378f, 386f)
+                    )
+                ) {
+                    moveTo(250f, 226f)
+                    lineTo(268f, 214f)
+                    lineTo(380f, 368f)
+                    curveTo(383f, 372f, 383f, 377f, 381f, 381f)
+                    lineTo(352f, 381f)
+                    close()
+                }
+
+                // 右上高速分片翼 /
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0xFF72FFE3),
+                            0.48f to Color(0xFF00D2FF),
+                            1f to Color(0xFF1E6BFF)
+                        ),
+                        start = Offset(376f, 104f),
+                        end = Offset(196f, 266f)
+                    )
+                ) {
+                    moveTo(314f, 98f)
+                    lineTo(368f, 98f)
+                    curveTo(379f, 98f, 384f, 111f, 376f, 119f)
+                    lineTo(238f, 262f)
+                    curveTo(228f, 272f, 210f, 272f, 202f, 260f)
+                    curveTo(197f, 253f, 198f, 242f, 205f, 234f)
+                    lineTo(301f, 106f)
+                    curveTo(304f, 101f, 309f, 98f, 314f, 98f)
+                    close()
+                }
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x94FFFFFF),
+                            0.6f to Color(0x1FFFFFFF),
+                            1f to Color(0x00FFFFFF)
+                        ),
+                        start = Offset(376f, 104f),
+                        end = Offset(210f, 248f)
+                    )
+                ) {
+                    moveTo(314f, 98f)
+                    lineTo(368f, 98f)
+                    curveTo(374f, 98f, 378f, 102f, 379f, 107f)
+                    lineTo(210f, 258f)
+                    curveTo(204f, 252f, 203f, 242f, 209f, 235f)
+                    lineTo(301f, 106f)
+                    curveTo(304f, 101f, 309f, 98f, 314f, 98f)
+                    close()
+                }
+
+                // 高速汇聚能量菱核
+                path(
+                    fill = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x9EFFFFFF),
+                            0.32f to Color(0x5C64FFDA),
+                            1f to Color(0x0000C8FF)
+                        ),
+                        center = Offset(212f, 248f),
+                        radius = 28f
+                    )
+                ) {
+                    circle(212f, 248f, 28f)
+                }
+                path(
+                    fill = SolidColor(Color(0xEBFFFFFF))
+                ) {
+                    moveTo(212f, 234f)
+                    lineTo(222f, 248f)
+                    lineTo(212f, 262f)
+                    lineTo(202f, 248f)
+                    close()
+                }
+
+                // 底部高速下载进度托盘光槽
+                path(
+                    fill = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0f to Color(0x1F00F5D4),
+                            0.3f to Color(0xF200D2FF),
+                            0.7f to Color(0xF28B5CF6),
+                            1f to Color(0x1FE040FB)
+                        ),
+                        start = Offset(126f, 422f),
+                        end = Offset(386f, 422f)
+                    )
+                ) {
+                    roundedRect(128f, 418f, 384f, 427f, 4.5f)
+                }
+                path(
+                    fill = SolidColor(Color(0xB8FFFFFF))
+                ) {
+                    roundedRect(188f, 419.5f, 300f, 425.5f, 3f)
+                }
+            }
+
+            // 曜石高光内描边
             path(
-                fill = SolidColor(Color.Black),
-                fillAlpha = 0.25f
+                stroke = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0f to Color(0x6B5CFCE5),
+                        0.35f to Color(0x2E3B82F6),
+                        0.75f to Color(0x388B5CF6),
+                        1f to Color(0x57E879F9)
+                    ),
+                    start = Offset(16f, 16f),
+                    end = Offset(496f, 496f)
+                ),
+                strokeLineWidth = 2.5f
             ) {
-                moveTo(40.97f, 40.97f)
-                curveTo(36.47f, 45.471f, 30.365f, 48f, 24f, 48f)
-                curveTo(17.635f, 48f, 11.53f, 45.471f, 7.029f, 40.97f)
-                verticalLineTo(40.97f)
-                curveTo(9.558f, 38.441f, 13.649f, 38.586f, 16.921f, 40.03f)
-                curveTo(19.13f, 41.006f, 21.538f, 41.524f, 24f, 41.524f)
-                curveTo(26.462f, 41.524f, 28.87f, 41.006f, 31.079f, 40.03f)
-                curveTo(34.351f, 38.586f, 38.441f, 38.441f, 40.97f, 40.97f)
-                verticalLineTo(40.97f)
-                close()
+                roundedRect(17.25f, 17.25f, 494.75f, 494.75f, 110.75f)
             }
         }.build()
 

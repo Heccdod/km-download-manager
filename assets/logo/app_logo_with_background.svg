@@ -1,24 +1,177 @@
-<svg width="100" height="100" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <mask id="path-1-inside-1_61_60" fill="white">
-        <path d="M0 100C0 44.7715 44.7715 0 100 0H412C467.228 0 512 44.7715 512 100V412C512 467.228 467.228 512 412 512H100C44.7715 512 0 467.228 0 412V100Z"/>
-    </mask>
-    <path d="M0 100C0 44.7715 44.7715 0 100 0H412C467.228 0 512 44.7715 512 100V412C512 467.228 467.228 512 412 512H100C44.7715 512 0 467.228 0 412V100Z" fill="url(#paint0_linear_61_60)"/>
-    <path d="M100 3H412V-3H100V3ZM509 100V412H515V100H509ZM412 509H100V515H412V509ZM3 412V100H-3V412H3ZM100 509C46.4284 509 3 465.572 3 412H-3C-3 468.885 43.1147 515 100 515V509ZM509 412C509 465.572 465.572 509 412 509V515C468.885 515 515 468.885 515 412H509ZM412 3C465.572 3 509 46.4284 509 100H515C515 43.1147 468.885 -3 412 -3V3ZM100 -3C43.1147 -3 -3 43.1147 -3 100H3C3 46.4284 46.4284 3 100 3V-3Z" fill="url(#paint1_linear_61_60)" mask="url(#path-1-inside-1_61_60)"/>
-    <path fill-rule="evenodd" clip-rule="evenodd" d="M276.219 91.3432C276.219 87.8399 273.512 85 270.174 85H241.159C237.821 85 235.115 87.8399 235.115 91.3432V211.863C235.115 215.367 232.409 218.207 229.07 218.207H219.055C214.139 218.207 211.279 224.038 214.137 228.237L250.748 282.024C253.159 285.565 258.175 285.565 260.585 282.024L297.197 228.237C300.054 224.038 297.195 218.207 292.278 218.207H282.263C278.925 218.207 276.219 215.367 276.219 211.863V91.3432ZM97.9912 320.978C89.4144 300.272 85 278.079 85 255.667H136.209C154.716 255.667 169.133 271.224 176.215 288.322C180.503 298.675 186.789 308.082 194.713 316.007C202.637 323.93 212.044 330.216 222.397 334.505C232.75 338.793 243.847 341 255.053 341C266.259 341 277.355 338.793 287.708 334.505C298.061 330.216 307.469 323.93 315.393 316.007C323.317 308.082 329.602 298.675 333.891 288.322C340.973 271.224 355.389 255.667 373.896 255.667H426.333C426.333 278.079 421.919 300.272 413.342 320.978C404.765 341.684 392.194 360.499 376.346 376.346C360.499 392.194 341.684 404.765 320.978 413.342C300.272 421.919 278.079 426.333 255.667 426.333C233.255 426.333 211.062 421.919 190.356 413.342C169.649 404.765 150.835 392.194 134.987 376.346C119.139 360.499 106.568 341.684 97.9912 320.978ZM168.711 122.058C164.12 125.754 163.336 132.547 166.959 137.23C170.582 141.914 177.24 142.714 181.83 139.018L197.415 126.469C202.005 122.773 202.79 115.981 199.167 111.297C195.544 106.614 188.886 105.814 184.295 109.51L168.711 122.058ZM344.329 122.058C348.92 125.754 349.704 132.547 346.081 137.23C342.458 141.914 335.8 142.714 331.21 139.018L315.625 126.469C311.035 122.773 310.25 115.981 313.873 111.297C317.496 106.614 324.154 105.814 328.745 109.51L344.329 122.058ZM117.307 210.537C111.867 208.349 109.196 202.075 111.341 196.525L118.624 177.682C120.769 172.132 126.918 169.407 132.358 171.596C137.799 173.784 140.47 180.058 138.324 185.608L131.042 204.451C128.896 210.001 122.747 212.726 117.307 210.537ZM401.699 196.525C403.844 202.075 401.173 208.349 395.733 210.537C390.293 212.726 384.144 210.001 381.998 204.451L374.716 185.608C372.57 180.058 375.241 173.784 380.682 171.596C386.122 169.407 392.271 172.132 394.416 177.682L401.699 196.525Z" fill="url(#paint2_linear_61_60)"/>
-    <path d="M376.346 376.346C344.34 408.352 300.93 426.333 255.666 426.333C210.403 426.333 166.993 408.352 134.987 376.346V376.346C152.971 358.362 182.061 359.388 205.327 369.662C221.036 376.599 238.161 380.282 255.666 380.282C273.171 380.282 290.296 376.599 306.006 369.662C329.272 359.388 358.362 358.362 376.346 376.346V376.346Z" fill="black" fill-opacity="0.25"/>
-    <defs>
-        <linearGradient id="paint0_linear_61_60" x1="0" y1="512" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#242E35"/>
-            <stop offset="1" stop-color="#2E2135"/>
-        </linearGradient>
-        <linearGradient id="paint1_linear_61_60" x1="0" y1="512" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#C631FF"/>
-            <stop offset="1" stop-color="#4DC4FE"/>
-        </linearGradient>
-        <linearGradient id="paint2_linear_61_60" x1="440.993" y1="248.652" x2="73.0443" y2="248.652" gradientUnits="userSpaceOnUse">
-            <stop stop-color="#C631FF"/>
-            <stop offset="1" stop-color="#4DC4FE"/>
-        </linearGradient>
-    </defs>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="KM Download Manager Icon - Hyper-Prism Obsidian Neon">
+  <defs>
+    <!-- Squircle 裁切 -->
+    <clipPath id="v6n_squircle_clip">
+      <rect x="16" y="16" width="480" height="480" rx="112" ry="112"/>
+    </clipPath>
 
+    <!-- 深空曜石暗黑底座渐变 -->
+    <linearGradient id="v6n_bg_grad" x1="12%" y1="8%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#141C32"/>
+      <stop offset="48%" stop-color="#0A0F1E"/>
+      <stop offset="100%" stop-color="#050710"/>
+    </linearGradient>
+
+    <!-- 金属玻璃内高光边框 -->
+    <linearGradient id="v6n_rim_grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5CFCE5" stop-opacity="0.42"/>
+      <stop offset="35%" stop-color="#3B82F6" stop-opacity="0.18"/>
+      <stop offset="75%" stop-color="#8B5CF6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#E879F9" stop-opacity="0.34"/>
+    </linearGradient>
+
+    <!-- 环境霓虹反射晕染 -->
+    <radialGradient id="v6n_ambient_cyan" cx="76%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#00F5D4" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#00BBF9" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#00BBF9" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="v6n_ambient_violet" cx="74%" cy="80%" r="50%">
+      <stop offset="0%" stop-color="#9B5DE5" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#4361EE" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#4361EE" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 左侧 I 超导主干渐变 -->
+    <linearGradient id="v6n_stem_grad" x1="158" y1="100" x2="158" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#64FFDA"/>
+      <stop offset="46%" stop-color="#00C8FF"/>
+      <stop offset="100%" stop-color="#2557FF"/>
+    </linearGradient>
+
+    <!-- 左侧 I 折光亮面 -->
+    <linearGradient id="v6n_stem_bevel" x1="128" y1="100" x2="188" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- 内部下行能量光轨 -->
+    <linearGradient id="v6n_conduit_grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.15"/>
+      <stop offset="55%" stop-color="#A5FFF0" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- 右上高速分片翼 / 渐变 -->
+    <linearGradient id="v6n_top_wing" x1="376" y1="104" x2="196" y2="266" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#72FFE3"/>
+      <stop offset="48%" stop-color="#00D2FF"/>
+      <stop offset="100%" stop-color="#1E6BFF"/>
+    </linearGradient>
+
+    <!-- 上翼玻璃折射高光 -->
+    <linearGradient id="v6n_top_shine" x1="376" y1="104" x2="210" y2="248" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.58"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- 右下加速冲刺翼 \ 渐变（电光蓝 -> 赛博紫 -> 霓虹粉） -->
+    <linearGradient id="v6n_bot_wing" x1="214" y1="234" x2="380" y2="388" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="52%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#E040FB"/>
+    </linearGradient>
+
+    <!-- 下翼折光边 -->
+    <linearGradient id="v6n_bot_shine" x1="220" y1="240" x2="378" y2="386" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="65%" stop-color="#F0ABFC" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- 多线程分片极速残影光条 -->
+    <linearGradient id="v6n_trail_grad" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#64FFDA" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#48CAE4" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#64FFDA" stop-opacity="0.95"/>
+    </linearGradient>
+
+    <!-- 底部下载进度光槽 -->
+    <linearGradient id="v6n_dock_grad" x1="126" y1="422" x2="386" y2="422" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F5D4" stop-opacity="0.12"/>
+      <stop offset="30%" stop-color="#00D2FF" stop-opacity="0.95"/>
+      <stop offset="70%" stop-color="#8B5CF6" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#E040FB" stop-opacity="0.12"/>
+    </linearGradient>
+
+    <!-- 汇聚光核微光晕 -->
+    <radialGradient id="v6n_nexus_glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="32%" stop-color="#64FFDA" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#00C8FF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 主体深邃霓虹悬浮阴影 -->
+    <filter id="v6n_drop_shadow" x="-16%" y="-16%" width="136%" height="136%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000514" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+
+  <!-- 曜石底座 -->
+  <rect x="16" y="16" width="480" height="480" rx="112" ry="112" fill="url(#v6n_bg_grad)"/>
+
+  <g clip-path="url(#v6n_squircle_clip)">
+    <!-- 暗黑环境反射光 -->
+    <rect x="16" y="16" width="480" height="480" fill="url(#v6n_ambient_cyan)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#v6n_ambient_violet)"/>
+
+    <!-- 极克制的径向脉冲环（高速引擎背景肌理） -->
+    <circle cx="212" cy="252" r="148" fill="none" stroke="#38F9D7" stroke-width="1.2" opacity="0.08"/>
+    <circle cx="212" cy="252" r="212" fill="none" stroke="#8B5CF6" stroke-width="1.2" stroke-dasharray="14 18" opacity="0.09"/>
+
+    <!-- 多线程并发下载流光残影（右上切入） -->
+    <g id="v6n_speed_trails">
+      <line x1="428" y1="88" x2="366" y2="146" stroke="url(#v6n_trail_grad)" stroke-width="5" stroke-linecap="round" opacity="0.58"/>
+      <line x1="444" y1="128" x2="394" y2="174" stroke="url(#v6n_trail_grad)" stroke-width="3.5" stroke-linecap="round" opacity="0.38"/>
+      <line x1="378" y1="62" x2="338" y2="99" stroke="url(#v6n_trail_grad)" stroke-width="3.5" stroke-linecap="round" opacity="0.42"/>
+    </g>
+
+    <!-- 核心立体棱镜 K 标志 -->
+    <g filter="url(#v6n_drop_shadow)">
+      <!-- 左侧 I：超导下载主干立柱 -->
+      <g id="v6n_letter_I">
+        <path d="M 128 128 C 128 119, 132 112, 139 107 L 154 98 C 160 94, 168 94, 174 96 L 182 99 C 186 101, 188 106, 188 112 L 188 376 C 188 384, 182 390, 174 390 L 142 390 C 134 390, 128 384, 128 376 Z"
+              fill="url(#v6n_stem_grad)"/>
+        <!-- 左侧折面玻璃高光 -->
+        <path d="M 128 128 C 128 119, 132 112, 139 107 L 154 98 C 158 95, 163 94, 168 95 L 156 390 L 142 390 C 134 390, 128 384, 128 376 Z"
+              fill="url(#v6n_stem_bevel)"/>
+        <!-- 柱内高速下行脉冲箭头轨道（暗喻主干高速下载） -->
+        <path d="M 158 144 L 158 332" stroke="url(#v6n_conduit_grad)" stroke-width="7" stroke-linecap="round"/>
+        <path d="M 145 318 L 158 336 L 171 318" fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>
+      </g>
+
+      <!-- 右下加速冲刺翼 \（置于底层，承接上翼汇聚动能） -->
+      <g id="v6n_wing_bottom">
+        <path d="M 228 242 L 268 214 L 380 368 C 386 376, 381 390, 370 390 L 316 390 C 309 390, 303 386, 299 380 L 218 266 C 213 259, 219 248, 228 242 Z"
+              fill="url(#v6n_bot_wing)"/>
+        <!-- 下翼棱镜折光切面 -->
+        <path d="M 250 226 L 268 214 L 380 368 C 383 372, 383 377, 381 381 L 352 381 Z"
+              fill="url(#v6n_bot_shine)"/>
+      </g>
+
+      <!-- 右上高速分片翼 /（高速斜切直指主干汇聚点，形成极速下载箭头势能） -->
+      <g id="v6n_wing_top">
+        <path d="M 314 98 L 368 98 C 379 98, 384 111, 376 119 L 238 262 C 228 272, 210 272, 202 260 C 197 253, 198 242, 205 234 L 301 106 C 304 101, 309 98, 314 98 Z"
+              fill="url(#v6n_top_wing)"/>
+        <!-- 上翼锋利玻璃高光切面 -->
+        <path d="M 314 98 L 368 98 C 374 98, 378 102, 379 107 L 210 258 C 204 252, 203 242, 209 235 L 301 106 C 304 101, 309 98, 314 98 Z"
+              fill="url(#v6n_top_shine)"/>
+      </g>
+
+      <!-- 高速汇聚能量菱核（连接 I 与 < 的动态视觉焦点） -->
+      <circle cx="212" cy="248" r="28" fill="url(#v6n_nexus_glow)" opacity="0.65"/>
+      <path d="M 212 234 L 222 248 L 212 262 L 202 248 Z" fill="#FFFFFF" opacity="0.92"/>
+    </g>
+
+    <!-- 底部高速下载进度托盘光槽 -->
+    <rect x="128" y="418" width="256" height="9" rx="4.5" fill="url(#v6n_dock_grad)"/>
+    <!-- 高亮活跃下载进度脉冲核心 -->
+    <rect x="188" y="419.5" width="112" height="6" rx="3" fill="#FFFFFF" opacity="0.72"/>
+  </g>
+
+  <!-- 曜石高光内描边 -->
+  <rect x="17.25" y="17.25" width="477.5" height="477.5" rx="110.75" ry="110.75" fill="none" stroke="url(#v6n_rim_grad)" stroke-width="2.5"/>
+</svg>
