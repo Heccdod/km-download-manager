@@ -436,6 +436,13 @@ val jsonModule = module {
     }
 }
 val integrationModule = module {
+    single {
+        val definedPaths = get<DesktopDefinedPaths>()
+        ExtensionSyncStorage(
+            file = definedPaths.extensionSyncConfigFile.toFile(),
+            json = get(),
+        )
+    }
     single<IntegrationHandler> {
         IntegrationHandlerImp()
     }

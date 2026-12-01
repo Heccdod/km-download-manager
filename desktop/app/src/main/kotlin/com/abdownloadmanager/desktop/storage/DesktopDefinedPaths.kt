@@ -13,6 +13,7 @@ class DesktopDefinedPaths(
     val renderApiFile: Path = optionsDir.resolve("renderApi.txt")
     val customThemesFile: Path = optionsDir.resolve("customThemes.json")
     val appearanceCustomizationFile: Path = optionsDir.resolve("appearanceCustomization.json")
+    val extensionSyncConfigFile: Path = optionsDir.resolve("extensionSyncConfig.json")
     val customBackgroundsDir: Path = configDir.resolve("custom_backgrounds")
     val customIconsDir: Path = configDir.resolve("custom_icons")
 

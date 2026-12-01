@@ -2,6 +2,8 @@ package com.abdownloadmanager.desktop.integration
 
 import com.abdownloadmanager.desktop.AppComponent
 import com.abdownloadmanager.desktop.repository.AppRepository
+import com.abdownloadmanager.desktop.storage.ExtensionSyncStorage
+import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.integration.IntegrationHandler
 import com.abdownloadmanager.integration.model.*
 import com.abdownloadmanager.shared.downloaderinui.BasicDownloadItem
@@ -9,6 +11,7 @@ import com.abdownloadmanager.shared.downloaderinui.DownloaderInUiRegistry
 import com.abdownloadmanager.shared.pages.adddownload.AddDownloadCredentialsInUiProps
 import com.abdownloadmanager.shared.pages.adddownload.ImportOptions
 import com.abdownloadmanager.shared.pages.adddownload.SilentImportOptions
+import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import com.abdownloadmanager.shared.util.DownloadSystem
 import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.downloaditem.EmptyContext
@@ -25,6 +28,8 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
     val queueManager by inject<QueueManager>()
     val appSettings by inject<AppRepository>()
     private val downloaderInUiRegistry by inject<DownloaderInUiRegistry>()
+    private val themeManager by inject<ThemeManager>()
+    private val extensionSyncStorage by inject<ExtensionSyncStorage>()
 
     override suspend fun addDownloadByGui(
         request: AddDownloadsFromIntegration
@@ -58,6 +63,41 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
             val queueModel = downloadQueue.getQueueModel()
             ApiQueueModel(id = queueModel.id, name = queueModel.name)
         }
+    }
+
+    private fun buildDesktopSyncState(): DesktopSyncState {
+        val desktopSettings = appComponent.appSettings
+        val silentPreferred = desktopSettings.silentDownloadNotificationOnly.value ||
+            (desktopSettings.showDownloadStartToast.value && !desktopSettings.showDownloadProgressDialog.value)
+        return DesktopSyncState(
+            language = desktopSettings.selectedLanguage.value,
+            themeIsLight = themeManager.currentThemeColor.value.isLight,
+            silentToastPreferred = silentPreferred,
+            appVersion = AppInfo.version.toString(),
+        )
+    }
+
+    override fun getSyncConfig(): SyncConfigResponse {
+        val stored = extensionSyncStorage.getState()
+        return SyncConfigResponse(
+            desktop = buildDesktopSyncState(),
+            extensionProfile = stored.profile,
+            revision = stored.revision,
+            updatedAtEpochMs = stored.updatedAtEpochMs,
+        )
+    }
+
+    override fun updateSyncConfig(request: UpdateExtensionSyncRequest): UpdateSyncConfigResult {
+        val (conflict, stored) = extensionSyncStorage.updateProfile(request)
+        return UpdateSyncConfigResult(
+            conflict = conflict,
+            response = SyncConfigResponse(
+                desktop = buildDesktopSyncState(),
+                extensionProfile = stored.profile,
+                revision = stored.revision,
+                updatedAtEpochMs = stored.updatedAtEpochMs,
+            ),
+        )
     }
 
     override suspend fun addDownload(task: NewDownloadTask): Long {

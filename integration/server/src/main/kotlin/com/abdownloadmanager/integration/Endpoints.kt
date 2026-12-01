@@ -3,6 +3,10 @@ package com.abdownloadmanager.integration
 import com.abdownloadmanager.integration.model.AddDownloadsFromIntegration
 import com.abdownloadmanager.integration.model.ApiQueueModel
 import com.abdownloadmanager.integration.model.NewDownloadTask
+import com.abdownloadmanager.integration.model.SyncConfigResponse
+import com.abdownloadmanager.integration.model.UpdateExtensionSyncRequest
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
@@ -12,6 +16,7 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.routing
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -74,6 +79,31 @@ internal fun Application.setupRouting(
             }
             post("/ping") {
                 call.respondText("pong")
+            }
+            get("/sync/config") {
+                val syncConfig = integrationHandler.getSyncConfig()
+                val jsonResponse = json.encodeToString(SyncConfigResponse.serializer(), syncConfig)
+                call.respondText(jsonResponse, ContentType.Application.Json)
+            }
+            put("/sync/config") {
+                val body = call.receiveText()
+                val req = kotlin.runCatching {
+                    json.decodeFromString(UpdateExtensionSyncRequest.serializer(), body)
+                }.getOrElse {
+                    call.respondText(
+                        "Invalid sync request payload",
+                        status = HttpStatusCode.BadRequest,
+                    )
+                    return@put
+                }
+                val result = integrationHandler.updateSyncConfig(req)
+                val status = if (result.conflict) HttpStatusCode.Conflict else HttpStatusCode.OK
+                val jsonResponse = json.encodeToString(SyncConfigResponse.serializer(), result.response)
+                call.respondText(
+                    text = jsonResponse,
+                    contentType = ContentType.Application.Json,
+                    status = status,
+                )
             }
         }
         authenticate(AuthRequired) {
