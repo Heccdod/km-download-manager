@@ -58,6 +58,9 @@ data class AppSettingsModel(
     val useNativeMenuBar: Boolean,
     val useSystemTray: Boolean,
     val silentDownloadNotificationOnly: Boolean,
+    val showDownloadStartToast: Boolean,
+    val showDownloadFinishToast: Boolean,
+    val toolbarColoredIcons: Boolean,
     val autoCheckForUpdates: Boolean,
     val receivePreReleaseUpdates: Boolean,
 ) : IAppSettingsModel {
@@ -74,6 +77,12 @@ val DesktopSettingsSchema = S.typeSafeObject(
         prop(AppSettingsModel::useSystemTray) bind S.boolean().catch(PlatformDefaultSettings.useSystemTray)
         prop(AppSettingsModel::silentDownloadNotificationOnly) bind S.boolean()
             .catch(PlatformDefaultSettings.silentDownloadNotificationOnly)
+        prop(AppSettingsModel::showDownloadStartToast) bind S.boolean()
+            .catch(PlatformDefaultSettings.showDownloadStartToast)
+        prop(AppSettingsModel::showDownloadFinishToast) bind S.boolean()
+            .catch(PlatformDefaultSettings.showDownloadFinishToast)
+        prop(AppSettingsModel::toolbarColoredIcons) bind S.boolean()
+            .catch(PlatformDefaultSettings.toolbarColoredIcons)
         prop(AppSettingsModel::autoCheckForUpdates) bind S.boolean()
             .catch(PlatformDefaultSettings.autoCheckForUpdates)
         prop(AppSettingsModel::receivePreReleaseUpdates) bind S.boolean()
@@ -125,6 +134,9 @@ val DesktopSettingsSchema = S.typeSafeObject(
             useNativeMenuBar = it[AppSettingsModel::useNativeMenuBar],
             useSystemTray = it[AppSettingsModel::useSystemTray],
             silentDownloadNotificationOnly = it[AppSettingsModel::silentDownloadNotificationOnly],
+            showDownloadStartToast = it[AppSettingsModel::showDownloadStartToast],
+            showDownloadFinishToast = it[AppSettingsModel::showDownloadFinishToast],
+            toolbarColoredIcons = it[AppSettingsModel::toolbarColoredIcons],
             autoCheckForUpdates = it[AppSettingsModel::autoCheckForUpdates],
             receivePreReleaseUpdates = it[AppSettingsModel::receivePreReleaseUpdates],
         )

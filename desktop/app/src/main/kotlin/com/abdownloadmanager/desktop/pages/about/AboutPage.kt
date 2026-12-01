@@ -15,22 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.abdownloadmanager.shared.util.SharedConstants
 import com.abdownloadmanager.shared.util.ui.widget.MyIcon
-import com.abdownloadmanager.shared.ui.widget.IconActionButton
-import com.abdownloadmanager.shared.ui.widget.Tooltip
 import com.abdownloadmanager.shared.util.div
 import com.abdownloadmanager.resources.Res
-import com.abdownloadmanager.shared.ui.widget.ActionButton
-import com.abdownloadmanager.shared.ui.widget.LinkText
-import com.abdownloadmanager.shared.util.ui.LocalContentColor
 import com.abdownloadmanager.shared.util.ui.theme.myShapes
 import ir.amirab.util.URLOpener
-import ir.amirab.util.HttpUrlUtils
 import ir.amirab.util.compose.IconSource
 import ir.amirab.util.compose.StringSource
 import ir.amirab.util.compose.asStringSource
@@ -118,39 +109,18 @@ private fun RenderAppInfo(
         modifier.fillMaxSize(),
     ) {
         Column(
-            Modifier.width(250.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            Modifier
+                .width(250.dp)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AppIconAndVersion(Modifier.fillMaxWidth())
-            Spacer(Modifier.weight(1f))
-            Column(
-                Modifier
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            Spacer(Modifier.height(16.dp))
+            WithContentAlpha(0.75f) {
                 Text(
                     myStringResource(Res.string.developed_with_love_for_you),
                 )
-                Spacer(Modifier.height(8.dp))
-                DonateButton()
-                Spacer(Modifier.height(8.dp))
-                Spacer(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(myColors.onBackground / 0.05f)
-                        .height(1.dp)
-                )
-                Spacer(Modifier.height(8.dp))
-                val websiteUrl = SharedConstants.projectWebsite
-                val websiteDisplayName = remember(websiteUrl) {
-                    HttpUrlUtils.getHost(websiteUrl) ?: websiteUrl
-                }
-                LinkText(
-                    text = websiteDisplayName,
-                    link = websiteUrl,
-                    showExternalIndicator = false,
-                )
-                Spacer(Modifier.height(16.dp))
             }
         }
         Spacer(
@@ -168,67 +138,7 @@ private fun RenderAppInfo(
                 onRequestShowTranslators = onRequestShowTranslators,
                 onRequestCheckForUpdate = onRequestCheckForUpdate,
             )
-            Spacer(Modifier.height(1.dp).fillMaxWidth().background(myColors.onBackground / 0.15f))
-            SocialAndLinks(
-                Modifier
-                    .fillMaxWidth()
-                    .background(myColors.surface / 0.5f)
-                    .padding(top = 12.dp)
-                    .padding(bottom = 16.dp)
-                    .wrapContentWidth(),
-                horizontalPadding = 8.dp,
-            )
         }
-    }
-}
-
-@Composable
-private fun SocialAndLinks(
-    modifier: Modifier = Modifier,
-    horizontalPadding: Dp,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier
-            .padding(
-                horizontal = horizontalPadding,
-            )
-    ) {
-        SocialSmallButton(
-            MyIcons.earth,
-            Res.string.visit_the_project_website.asStringSource(),
-            onClick = {
-                URLOpener.openUrl(SharedConstants.projectWebsite)
-            }
-        )
-        SocialSmallButton(
-            MyIcons.openSource,
-            Res.string.view_the_source_code.asStringSource(),
-            onClick = {
-                URLOpener.openUrl(SharedConstants.projectSourceCode)
-            }
-        )
-        SocialSmallButton(
-            MyIcons.speaker,
-            Res.string.channel.asStringSource(),
-            onClick = {
-                URLOpener.openUrl(SharedConstants.telegramChannelUrl)
-            }
-        )
-        SocialSmallButton(
-            MyIcons.group,
-            Res.string.group.asStringSource(),
-            onClick = {
-                URLOpener.openUrl(SharedConstants.telegramGroupUrl)
-            }
-        )
-        SocialSmallButton(
-            MyIcons.language,
-            Res.string.translators_contribute_title.asStringSource(),
-            onClick = {
-                URLOpener.openUrl(SharedConstants.projectTranslations)
-            }
-        )
     }
 }
 
@@ -280,21 +190,6 @@ private fun CreditsSection(
             onClick = {
                 onRequestShowTranslators()
             }
-        )
-    }
-}
-
-@Composable
-private fun SocialSmallButton(
-    icon: IconSource,
-    title: StringSource,
-    onClick: () -> Unit,
-) {
-    Tooltip(title) {
-        IconActionButton(
-            icon,
-            contentDescription = title,
-            onClick = onClick,
         )
     }
 }
@@ -383,25 +278,5 @@ private fun BoxScope.BackgroundEffects() {
             .background(
                 myColors.secondary / 0.15f
             )
-    )
-}
-
-@Composable
-private fun DonateButton() {
-    ActionButton(
-        backgroundColor = SolidColor(LocalContentColor.current / 0.05f),
-        start = {
-            MyIcon(
-                MyIcons.hearth,
-                null,
-                modifier = Modifier.size(16.dp),
-                tint = myColors.error,
-            )
-            Spacer(Modifier.width(8.dp))
-        },
-        text = myStringResource(Res.string.donate),
-        onClick = {
-            URLOpener.openUrl(SharedConstants.donateLink)
-        }
     )
 }

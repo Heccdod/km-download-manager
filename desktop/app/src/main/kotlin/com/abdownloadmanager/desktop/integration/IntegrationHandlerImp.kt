@@ -31,14 +31,16 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
     ) {
         val list = request.items
         val options = request.options
-        val notifyOnlyEnabled = appComponent.appSettings.silentDownloadNotificationOnly.value
+        val desktopSettings = appComponent.appSettings
+        val preferSilentToast = desktopSettings.silentDownloadNotificationOnly.value ||
+            (desktopSettings.showDownloadStartToast.value && !desktopSettings.showDownloadProgressDialog.value)
         appComponent.externalCredentialComingIntoApp(
             list.map {
                 convertToDownloadSystemCredentials(it)
             },
             options = ImportOptions(
                 silentImport = when {
-                    notifyOnlyEnabled -> SilentImportOptions(
+                    preferSilentToast -> SilentImportOptions(
                         silentDownload = true,
                         notifyOnlyToast = true,
                     )

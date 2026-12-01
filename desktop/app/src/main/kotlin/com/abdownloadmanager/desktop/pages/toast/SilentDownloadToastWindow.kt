@@ -38,6 +38,7 @@ import androidx.compose.ui.window.WindowDecoration
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import com.abdownloadmanager.desktop.AppComponent
+import com.abdownloadmanager.desktop.DownloadToastKind
 import com.abdownloadmanager.desktop.SilentDownloadToastItem
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.ui.widget.Text
@@ -162,15 +163,22 @@ private fun SilentDownloadToastCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val isCompleted = toast.kind == DownloadToastKind.Completed
             MyIcon(
-                icon = MyIcons.download,
+                icon = if (isCompleted) MyIcons.check else MyIcons.download,
                 contentDescription = null,
-                tint = myColors.success,
+                tint = if (isCompleted) myColors.success else myColors.primary,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = myStringResource(Res.string.silent_download_toast_title),
+                text = myStringResource(
+                    if (isCompleted) {
+                        Res.string.download_finish_toast_title
+                    } else {
+                        Res.string.download_start_toast_title
+                    }
+                ),
                 fontSize = myTextSizes.base,
                 fontWeight = FontWeight.Bold,
                 color = myColors.onSurface,

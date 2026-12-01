@@ -15,6 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
 import com.abdownloadmanager.shared.util.ui.theme.myShapes
 import ir.amirab.util.ifThen
 
@@ -34,14 +36,26 @@ fun RenderConfigurableGroup(
             .background(myColors.surface / 0.5f)
     ) {
         title?.rememberString()?.let {
-            Text(
-                text = it,
-                fontSize = myTextSizes.base,
-                fontWeight = FontWeight.Bold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .padding(start = 8.dp)
-                    .padding(vertical = 8.dp)
-            )
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Spacer(
+                    Modifier
+                        .size(width = 3.dp, height = 14.dp)
+                        .clip(CircleShape)
+                        .background(myColors.primary)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = it,
+                    fontSize = myTextSizes.base,
+                    fontWeight = FontWeight.Bold,
+                    color = myColors.onSurface,
+                )
+            }
             Spacer(
                 Modifier
                     .fillMaxWidth()

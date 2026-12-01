@@ -49,7 +49,7 @@ sealed class SettingSection(
 
     data object Network : SettingSection(MyIcons.network, Res.string.network.asStringSource())
     data object DownloadEngine :
-        SettingSection(MyIcons.downloadEngine, Res.string.download_engine.asStringSource())
+        SettingSection(MyIcons.downloadEngine, Res.string.settings_section_download.asStringSource())
 
     data object BrowserIntegration :
         SettingSection(MyIcons.earth, Res.string.browser_integration.asStringSource())
@@ -92,6 +92,7 @@ class DesktopSettingsComponent(
             return when (key) {
                 Appearance -> listOf(
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_theme.asStringSource()),
                         mainConfigurable = CommonSettings.themeConfig(themeManager, scope),
                         nestedVisible = themeManager.currentThemeInfo.mapStateFlow {
                             it.id == ThemeManager.systemThemeInfo.id
@@ -102,6 +103,7 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_language_and_font.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.languageConfig(languageManager, scope),
                             DesktopSettings.fontConfig(fontManager, scope),
@@ -109,7 +111,9 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_interface_and_toolbar.asStringSource()),
                         nestedConfigurable = listOfNotNull(
+                            DesktopSettings.toolbarColoredIcons(appSettings),
                             DesktopSettings.useNativeMenuBarConfig(appSettings),
                             DesktopSettings.mergeTopBarWithTitleBarConfig(appSettings),
                             CommonSettings.showIconLabels(appSettings),
@@ -117,19 +121,14 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_system_and_tray.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.autoStartConfig(appSettings),
                             DesktopSettings.useSystemTray(appSettings),
                         )
                     ),
                     ConfigurableGroup(
-                        nestedConfigurable = listOf(
-                            CommonSettings.sizeUnit(appRepository, scope),
-                            CommonSettings.speedUnit(appRepository, scope),
-                            CommonSettings.useAverageSpeedConfig(appRepository),
-                        )
-                    ),
-                    ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_sound.asStringSource()),
                         mainConfigurable = CommonSettings.playSoundNotification(appSettings),
                         nestedVisible = appSettings.notificationSound,
                         nestedConfigurable = listOf(
@@ -139,12 +138,7 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
-                        nestedConfigurable = listOf(
-                            CommonSettings.autoShowDownloadProgressWindow(appSettings),
-                            CommonSettings.showDownloadFinishWindow(appSettings),
-                        )
-                    ),
-                    ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_graphics.asStringSource()),
                         nestedConfigurable = listOf(
                             DesktopSettings.renderApi(customRenderApi),
                         )
@@ -153,6 +147,7 @@ class DesktopSettingsComponent(
 
                 Network -> listOf(
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_network_connection.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.proxyConfig(proxyManager),
                             CommonSettings.dnsConfig(dNSStorage),
@@ -164,18 +159,19 @@ class DesktopSettingsComponent(
 
                 BrowserIntegration -> listOf(
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_browser_integration.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.browserIntegrationEnabled(appRepository),
                             CommonSettings.browserIntegrationPort(appRepository),
                             CommonSettings.apiAuthEnabled(appRepository),
                             CommonSettings.apiAuthKey(appRepository),
-                            DesktopSettings.silentDownloadNotificationOnly(appSettings),
                         )
                     )
                 )
 
                 DownloadEngine -> listOf(
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_storage.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.defaultDownloadFolderConfig(
                                 appSettings = appSettings,
@@ -186,6 +182,24 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_dialogs_and_popups.asStringSource()),
+                        nestedConfigurable = listOf(
+                            CommonSettings.autoShowDownloadProgressWindow(appSettings),
+                            CommonSettings.showDownloadFinishWindow(appSettings),
+                            DesktopSettings.showDownloadStartToast(appSettings),
+                            DesktopSettings.showDownloadFinishToast(appSettings),
+                        )
+                    ),
+                    ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_units_and_speed.asStringSource()),
+                        nestedConfigurable = listOf(
+                            CommonSettings.sizeUnit(appRepository, scope),
+                            CommonSettings.speedUnit(appRepository, scope),
+                            CommonSettings.useAverageSpeedConfig(appRepository),
+                        )
+                    ),
+                    ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_engine_and_speed.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.useSpeedLimitConfig(appRepository),
                             CommonSettings.speedLimitConfig(appRepository),
@@ -197,18 +211,16 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_site_and_behavior.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.perHostSettings(perHostSettingsPageManager),
                             CommonSettings.blockAddWhenLoading(appSettings),
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_files_and_disk.asStringSource()),
                         nestedConfigurable = listOf(
                             CommonSettings.useServerLastModified(appRepository),
-                        )
-                    ),
-                    ConfigurableGroup(
-                        nestedConfigurable = listOf(
                             CommonSettings.trackDeletedFilesOnDisk(appRepository),
                             CommonSettings.appendExtensionToIncompleteDownloads(appRepository),
                             CommonSettings.deletePartialFileOnDownloadCancellation(appSettings),
@@ -219,6 +231,7 @@ class DesktopSettingsComponent(
 
                 UpdatesAndMigration -> listOf(
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_updates.asStringSource()),
                         nestedConfigurable = listOfNotNull(
                             DesktopSettings.autoCheckForUpdates(appSettings),
                             DesktopSettings.receivePreReleaseUpdates(appSettings),
@@ -262,6 +275,7 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
+                        groupTitle = MutableStateFlow(Res.string.settings_group_migration.asStringSource()),
                         nestedConfigurable = listOf(
                             DesktopSettings.actionItem(
                                 title = Res.string.settings_migrate_from_abdm.asStringSource(),

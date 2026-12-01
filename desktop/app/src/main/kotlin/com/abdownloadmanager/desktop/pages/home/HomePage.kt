@@ -323,16 +323,18 @@ fun HomePage(component: HomeComponent) {
                     component.setCategoriesWidth { it + delta }
                 }
                 Column(Modifier.weight(1f)) {
+                    val toolbarColoredIcons by component.toolbarColoredIcons.collectAsState()
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Spacer(Modifier.size(4.dp))
-                        AddUrlButton {
+                        AddUrlButton(colored = toolbarColoredIcons) {
                             component.requestEnterNewURL()
                         }
                         Actions(
-                            component.headerActions,
-                            component.showLabels.collectAsState().value
+                            entries = component.headerActionEntries,
+                            showLabels = component.showLabels.collectAsState().value,
+                            coloredIcons = toolbarColoredIcons,
                         )
                     }
                     var lastSelected by remember { mutableStateOf(null as Long?) }

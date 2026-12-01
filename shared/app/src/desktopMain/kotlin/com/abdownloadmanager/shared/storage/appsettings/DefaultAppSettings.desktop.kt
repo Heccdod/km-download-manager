@@ -7,6 +7,9 @@ actual object PlatformDefaultSettings : DefaultAppSettings() {
     val useNativeMenuBar: Boolean get() = false
     val useSystemTray: Boolean get() = true
     val silentDownloadNotificationOnly: Boolean get() = false
+    val showDownloadStartToast: Boolean get() = false
+    val showDownloadFinishToast: Boolean get() = false
+    val toolbarColoredIcons: Boolean get() = true
     val autoCheckForUpdates: Boolean get() = true
     val receivePreReleaseUpdates: Boolean get() = false
 }

@@ -214,11 +214,8 @@ class HomeComponent(
             +gotoSettingsAction
         }
         subMenu(Res.string.help.asStringSource()) {
-            +supportActionGroup
-            separator()
             +openOpenSourceThirdPartyLibraries
             +openTranslators
-            +donate
             separator()
             +checkForUpdateAction
             +openAboutAction
@@ -435,6 +432,22 @@ class HomeComponent(
         "$metaKey I" to downloadActions.openDownloadDialogAction
     }
     val showLabels = appSettings.showIconLabels
+    val toolbarColoredIcons = appSettings.toolbarColoredIcons
+    val headerActionEntries: List<ToolbarEntry> = listOf(
+        ToolbarEntry.Separator,
+        ToolbarEntry.Action(ToolbarActionId.RESUME, downloadActions.resumeAction),
+        ToolbarEntry.Action(ToolbarActionId.PAUSE, downloadActions.pauseAction),
+        ToolbarEntry.Separator,
+        ToolbarEntry.Action(ToolbarActionId.START_QUEUE, startQueueGroupAction),
+        ToolbarEntry.Action(ToolbarActionId.STOP_QUEUE, stopQueueGroupAction),
+        ToolbarEntry.Action(ToolbarActionId.QUEUES, openQueuesAction),
+        ToolbarEntry.Separator,
+        ToolbarEntry.Action(ToolbarActionId.STOP_ALL, stopAllAction),
+        ToolbarEntry.Separator,
+        ToolbarEntry.Action(ToolbarActionId.DELETE, downloadActions.deleteAction),
+        ToolbarEntry.Separator,
+        ToolbarEntry.Action(ToolbarActionId.SETTINGS, gotoSettingsAction),
+    )
     val headerActions = buildMenu {
         separator()
         +downloadActions.resumeAction

@@ -53,11 +53,33 @@ object DesktopSettings {
         )
     }
 
-    fun silentDownloadNotificationOnly(appSettings: AppSettingsStorage): BooleanConfigurable {
+    fun showDownloadStartToast(appSettings: AppSettingsStorage): BooleanConfigurable {
         return BooleanConfigurable(
-            title = Res.string.settings_silent_download_notification_only.asStringSource(),
-            description = Res.string.settings_silent_download_notification_only_description.asStringSource(),
-            backedBy = appSettings.silentDownloadNotificationOnly,
+            title = Res.string.settings_show_download_start_toast.asStringSource(),
+            description = Res.string.settings_show_download_start_toast_description.asStringSource(),
+            backedBy = appSettings.showDownloadStartToast,
+            describe = {
+                it.asToggledStringSource()
+            },
+        )
+    }
+
+    fun showDownloadFinishToast(appSettings: AppSettingsStorage): BooleanConfigurable {
+        return BooleanConfigurable(
+            title = Res.string.settings_show_download_finish_toast.asStringSource(),
+            description = Res.string.settings_show_download_finish_toast_description.asStringSource(),
+            backedBy = appSettings.showDownloadFinishToast,
+            describe = {
+                it.asToggledStringSource()
+            },
+        )
+    }
+
+    fun toolbarColoredIcons(appSettings: AppSettingsStorage): BooleanConfigurable {
+        return BooleanConfigurable(
+            title = Res.string.settings_toolbar_colored_icons.asStringSource(),
+            description = Res.string.settings_toolbar_colored_icons_description.asStringSource(),
+            backedBy = appSettings.toolbarColoredIcons,
             describe = {
                 it.asToggledStringSource()
             },
@@ -89,15 +111,15 @@ object DesktopSettings {
         customRenderApi: CustomRenderApi,
     ): EnumConfigurable<RenderApi?> {
         return EnumConfigurable(
-            title = "Render API".asStringSource(),
-            description = "Configures the Render API backend used by the application. A restart is required for the change to take effect.".asStringSource(),
+            title = Res.string.settings_render_api.asStringSource(),
+            description = Res.string.settings_render_api_description.asStringSource(),
             backedBy = customRenderApi.data,
             possibleValues = buildList {
                 add(null)
                 addAll(customRenderApi.getSupportedRenderApiForThisPlatform())
             },
             itemTitle = {
-                it?.prettyName?.asStringSource()?: Res.string.default.asStringSource()
+                it?.prettyName?.asStringSource() ?: Res.string.default.asStringSource()
             }
         )
     }

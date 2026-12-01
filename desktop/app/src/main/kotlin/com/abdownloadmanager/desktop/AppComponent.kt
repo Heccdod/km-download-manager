@@ -350,13 +350,14 @@ class AppComponent(
                                 categoryId = categoryId,
                                 suppressProgressDialog = isNotifyOnly,
                             )
-                            if (isNotifyOnly) {
+                            if (isNotifyOnly && !appSettings.showDownloadStartToast.value) {
                                 scope.launch {
                                     runCatching { deferred.await() }.onSuccess { downloadId ->
                                         showSilentDownloadToast(
                                             downloadId = downloadId,
                                             fileName = item.downloadItem.name,
                                             downloadUrl = item.downloadItem.link,
+                                            kind = DownloadToastKind.Started,
                                         )
                                     }
                                 }
@@ -606,12 +607,15 @@ class AppComponent(
         downloadId: Long,
         fileName: String,
         downloadUrl: String,
+        kind: DownloadToastKind = DownloadToastKind.Started,
+        notificationType: NotificationType = NotificationType.Info,
     ) {
-        beep(NotificationType.Info)
+        beep(notificationType)
         val toast = SilentDownloadToastItem(
             downloadId = downloadId,
             fileName = fileName,
             downloadUrl = downloadUrl,
+            kind = kind,
         )
         _silentDownloadToasts.update { current ->
             (current + toast).takeLast(4)
@@ -697,12 +701,29 @@ class AppComponent(
             if (appSettings.showDownloadCompletionDialog.value) {
                 openDownloadDialog(it.downloadItem.id)
             }
+            if (appSettings.showDownloadFinishToast.value) {
+                showSilentDownloadToast(
+                    downloadId = it.downloadItem.id,
+                    fileName = it.downloadItem.name,
+                    downloadUrl = it.downloadItem.link,
+                    kind = DownloadToastKind.Completed,
+                    notificationType = NotificationType.Success,
+                )
+            }
         }
         if (it is DownloadManagerEvents.OnJobStarting) {
             val isFirstAttempt = it.context[ResumingInfo]?.isFirstAttempt ?: true
             val suppressed = suppressAutoProgressDialogIds.remove(it.downloadItem.id)
             if (isFirstAttempt && !suppressed && appSettings.showDownloadProgressDialog.value) {
                 openDownloadDialog(it.downloadItem.id)
+            }
+            if (isFirstAttempt && appSettings.showDownloadStartToast.value) {
+                showSilentDownloadToast(
+                    downloadId = it.downloadItem.id,
+                    fileName = it.downloadItem.name,
+                    downloadUrl = it.downloadItem.link,
+                    kind = DownloadToastKind.Started,
+                )
             }
         }
     }
@@ -1494,11 +1515,17 @@ interface PowerActionManager {
     fun dismissPowerAction()
 }
 
+enum class DownloadToastKind {
+    Started,
+    Completed,
+}
+
 data class SilentDownloadToastItem(
     val toastId: String = java.util.UUID.randomUUID().toString(),
     val downloadId: Long,
     val fileName: String,
     val downloadUrl: String,
+    val kind: DownloadToastKind = DownloadToastKind.Started,
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
