@@ -273,13 +273,11 @@ class ManualDownloadQueue(
     }
 
     private fun getAnInactiveITemFromTheQueue(): Long? {
-        while (true) {
-            val activeItems = activeItems
-            val item = totalItemsFlow.value
-                .firstOrNull { it !in activeItems }
-            if (item == null) {
-                // no item returning now!
-                return null
+        val activeSnapshot = activeItems
+        val candidates = totalItemsFlow.value
+        for (item in candidates) {
+            if (item in activeSnapshot) {
+                continue
             }
             if (!downloadEvents.canActivateJob(item)) {
                 // finished or in status that we can't use it anymore
@@ -287,8 +285,13 @@ class ManualDownloadQueue(
                 removeFromQueue(item)
                 continue
             }
+            if (!downloadEvents.canStartJobByHostConcurrency(item, activeSnapshot.toSet())) {
+                // 站点并发达到上限时保留在队列中等待释放，继续检查后续不同站点任务
+                continue
+            }
             return item
         }
+        return null
     }
 
 

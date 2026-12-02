@@ -14,6 +14,7 @@ open class StringConfigurable(
     validate: (String) -> Boolean = { true },
     enabled: StateFlow<Boolean> = DefaultEnabledValue,
     visible: StateFlow<Boolean> = DefaultVisibleValue,
+    val presets: List<Pair<StringSource, String>> = emptyList(),
 ) : Configurable<String>(
     title = title,
     description = description,

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.abdownloadmanager.desktop.pages.perhostsettings.SiteManagerPanel
 import com.abdownloadmanager.shared.ui.configurable.RenderConfigurableGroup
 import com.abdownloadmanager.shared.util.div
 import com.abdownloadmanager.shared.util.ui.MultiplatformVerticalScrollbar
@@ -175,6 +176,7 @@ fun SettingsPage(
                     .width(sideBarWidth)
                     .padding(8.dp)
             )
+            val currentPage by settingsComponent.currentPage.collectAsState()
             val currentConfigurables by settingsComponent.configurables.collectAsState()
             Handle(
                 Modifier.width(5.dp).fillMaxHeight(),
@@ -182,38 +184,45 @@ fun SettingsPage(
             ) {
                 sideBarWidth = (sideBarWidth + it).coerceIn(150.dp..300.dp)
             }
-            AnimatedContent(currentConfigurables) { configurableGroups ->
-                val scrollState = rememberScrollState()
-                val scrollbarAdapter = rememberScrollbarAdapter(scrollState)
-                Row {
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .verticalScroll(scrollState)
-                            .padding(
-                                horizontal = 8.dp,
-                                vertical = 8.dp
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        for (cfgGroup in configurableGroups) {
-                            RenderConfigurableGroup(
-                                cfgGroup,
-                                Modifier,
-                                itemPadding = PaddingValues(
-                                    vertical = 8.dp,
-                                    horizontal = 16.dp
+            if (currentPage == SettingSection.SiteManager) {
+                SiteManagerPanel(
+                    perHostSettingsManager = settingsComponent.perHostSettingsManager,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            } else {
+                AnimatedContent(currentConfigurables, modifier = Modifier.weight(1f)) { configurableGroups ->
+                    val scrollState = rememberScrollState()
+                    val scrollbarAdapter = rememberScrollbarAdapter(scrollState)
+                    Row {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .verticalScroll(scrollState)
+                                .padding(
+                                    horizontal = 8.dp,
+                                    vertical = 8.dp
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            for (cfgGroup in configurableGroups) {
+                                RenderConfigurableGroup(
+                                    cfgGroup,
+                                    Modifier,
+                                    itemPadding = PaddingValues(
+                                        vertical = 8.dp,
+                                        horizontal = 16.dp
+                                    )
                                 )
+                            }
+                        }
+                        if (scrollbarAdapter.needScroll()) {
+                            MultiplatformVerticalScrollbar(
+                                adapter = scrollbarAdapter,
+                                modifier = Modifier
+                                    .padding(vertical = 8.dp)
+                                    .padding(end = 2.dp),
                             )
                         }
-                    }
-                    if (scrollbarAdapter.needScroll()) {
-                        MultiplatformVerticalScrollbar(
-                            adapter = scrollbarAdapter,
-                            modifier = Modifier
-                                .padding(vertical = 8.dp)
-                                .padding(end = 2.dp),
-                        )
                     }
                 }
             }

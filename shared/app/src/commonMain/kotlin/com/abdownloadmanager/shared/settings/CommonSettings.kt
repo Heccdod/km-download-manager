@@ -218,6 +218,7 @@ object CommonSettings {
             title = Res.string.settings_default_user_agent.asStringSource(),
             description = Res.string.settings_default_user_agent_description.asStringSource(),
             backedBy = appSettingsStorage.userAgent,
+            presets = UserAgentPresets.asPairs(),
             describe = {
                 if (it.isBlank()) {
                     Res.string.disabled.asStringSource()

@@ -50,6 +50,7 @@ interface DownloadManagerMinimalControl {
     suspend fun startJob(id: Long, context: DownloadItemContext = EmptyContext)
     suspend fun stopJob(id: Long, context: DownloadItemContext = EmptyContext)
     fun canActivateJob(id: Long): Boolean
+    fun canStartJobByHostConcurrency(id: Long, pendingActiveIds: Set<Long> = emptySet()): Boolean = true
     fun setJobRetryOverride(id: Long, retries: Int?) {}
     val listOfJobsEvents: SharedFlow<DownloadManagerEvents>
 }

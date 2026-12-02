@@ -9,6 +9,8 @@ import ir.amirab.downloader.downloaditem.contexts.RemovedBy
 import ir.amirab.downloader.downloaditem.DownloadJobStatus
 import ir.amirab.downloader.downloaditem.DownloadStatus
 import ir.amirab.downloader.downloaditem.contexts.ResumingInfo
+import ir.amirab.downloader.downloaditem.hls.HLSDownloadItem
+import ir.amirab.downloader.downloaditem.http.HttpDownloadItem
 import ir.amirab.downloader.utils.DuplicateFilterByPath
 import ir.amirab.downloader.utils.EmptyFileCreator
 import ir.amirab.downloader.utils.FileNameUtil
@@ -34,7 +36,8 @@ class DownloadManager(
     val settings: DownloadSettings,
     val emptyFileCreator: EmptyFileCreator,
     private val downloaderRegistry: DownloaderRegistry,
-    val downloadDataFolder: File
+    val downloadDataFolder: File,
+    private val siteSettingsResolver: SiteSettingsResolver? = null,
 ) : DownloadManagerMinimalControl {
 
     val scope = CoroutineScope(SupervisorJob())
@@ -209,9 +212,110 @@ class DownloadManager(
             }
         }
         job?.let {
+            applySiteRuleIfNeeded(it)
             contextContainer.updateContext(id) { it + context }
             it.resume()
         }
+    }
+
+    private suspend fun applySiteRuleIfNeeded(job: DownloadJob) {
+        val resolver = siteSettingsResolver ?: return
+        val rule = resolver.resolveForUrl(job.downloadItem.link) ?: return
+        val current = job.downloadItem
+        val needsChange = when (current) {
+            is HttpDownloadItem -> needsSiteRulePatch(
+                username = current.username,
+                password = current.password,
+                userAgent = current.userAgent,
+                preferredConnectionCount = current.preferredConnectionCount,
+                speedLimit = current.speedLimit,
+                headers = current.headers,
+                rule = rule,
+            )
+
+            is HLSDownloadItem -> needsSiteRulePatch(
+                username = current.username,
+                password = current.password,
+                userAgent = current.userAgent,
+                preferredConnectionCount = current.preferredConnectionCount,
+                speedLimit = current.speedLimit,
+                headers = current.headers,
+                rule = rule,
+            )
+
+            else -> false
+        }
+        if (!needsChange) return
+        job.changeConfig(
+            updater = { item ->
+                when (item) {
+                    is HttpDownloadItem -> {
+                        if (item.username.isNullOrBlank() && !rule.username.isNullOrBlank()) item.username = rule.username
+                        if (item.password.isNullOrBlank() && !rule.password.isNullOrBlank()) item.password = rule.password
+                        if (item.userAgent.isNullOrBlank() && !rule.userAgent.isNullOrBlank()) item.userAgent = rule.userAgent
+                        if (item.preferredConnectionCount == null && rule.threadCount != null) {
+                            item.preferredConnectionCount = rule.threadCount
+                        }
+                        if (item.speedLimit == 0L && rule.speedLimit != null && rule.speedLimit > 0L) {
+                            item.speedLimit = rule.speedLimit
+                        }
+                        item.headers = mergeCustomHeaders(item.headers, rule.customHeaders)
+                    }
+
+                    is HLSDownloadItem -> {
+                        if (item.username.isNullOrBlank() && !rule.username.isNullOrBlank()) item.username = rule.username
+                        if (item.password.isNullOrBlank() && !rule.password.isNullOrBlank()) item.password = rule.password
+                        if (item.userAgent.isNullOrBlank() && !rule.userAgent.isNullOrBlank()) item.userAgent = rule.userAgent
+                        if (item.preferredConnectionCount == null && rule.threadCount != null) {
+                            item.preferredConnectionCount = rule.threadCount
+                        }
+                        if (item.speedLimit == 0L && rule.speedLimit != null && rule.speedLimit > 0L) {
+                            item.speedLimit = rule.speedLimit
+                        }
+                        item.headers = mergeCustomHeaders(item.headers, rule.customHeaders)
+                    }
+                }
+            },
+            extraConfig = null,
+        )
+    }
+
+    private fun needsSiteRulePatch(
+        username: String?,
+        password: String?,
+        userAgent: String?,
+        preferredConnectionCount: Int?,
+        speedLimit: Long,
+        headers: Map<String, String>?,
+        rule: ResolvedSiteRule,
+    ): Boolean {
+        if (username.isNullOrBlank() && !rule.username.isNullOrBlank()) return true
+        if (password.isNullOrBlank() && !rule.password.isNullOrBlank()) return true
+        if (userAgent.isNullOrBlank() && !rule.userAgent.isNullOrBlank()) return true
+        if (preferredConnectionCount == null && rule.threadCount != null) return true
+        if (speedLimit == 0L && rule.speedLimit != null && rule.speedLimit > 0L) return true
+        val custom = rule.customHeaders
+        if (!custom.isNullOrEmpty()) {
+            val existingKeys = headers?.keys?.map { it.lowercase() }?.toSet().orEmpty()
+            if (custom.keys.any { it.lowercase() !in existingKeys }) return true
+        }
+        return false
+    }
+
+    private fun mergeCustomHeaders(
+        existing: Map<String, String>?,
+        siteHeaders: Map<String, String>?,
+    ): Map<String, String>? {
+        if (siteHeaders.isNullOrEmpty()) return existing
+        val merged = (existing ?: emptyMap()).toMutableMap()
+        val existingLower = merged.keys.map { it.lowercase() }.toMutableSet()
+        siteHeaders.forEach { (k, v) ->
+            if (k.lowercase() !in existingLower) {
+                merged[k] = v
+                existingLower.add(k.lowercase())
+            }
+        }
+        return merged.takeIf { it.isNotEmpty() }
     }
 
     suspend fun reset(id: Long, context: DownloadItemContext = EmptyContext) {
@@ -317,6 +421,20 @@ class DownloadManager(
         val status = job?.status?.value
 //        println("job status $status")
         return status is DownloadJobStatus.CanBeResumed
+    }
+
+    override fun canStartJobByHostConcurrency(id: Long, pendingActiveIds: Set<Long>): Boolean {
+        val resolver = siteSettingsResolver ?: return true
+        val targetJob = downloadJobs.find { it.id == id } ?: return true
+        val rule = resolver.resolveForUrl(targetJob.downloadItem.link) ?: return true
+        val limit = rule.maxConcurrentDownloads ?: return true
+        if (limit <= 0) return true
+        val activeForSameRule = downloadJobs.count { other ->
+            other.id != id &&
+                (other.status.value is DownloadJobStatus.IsActive || other.id in pendingActiveIds) &&
+                resolver.resolveForUrl(other.downloadItem.link)?.ruleKey == rule.ruleKey
+        }
+        return activeForSameRule < limit
     }
 
     override fun setJobRetryOverride(id: Long, retries: Int?) {

@@ -26,6 +26,7 @@ import com.abdownloadmanager.shared.util.DownloadFolderMigrationProgress
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationResult
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationService
 import com.abdownloadmanager.shared.util.category.CategoryManager
+import com.abdownloadmanager.shared.util.perhostsettings.PerHostSettingsManager
 import com.abdownloadmanager.shared.util.proxy.ProxyManager
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
 import com.arkivanov.decompose.ComponentContext
@@ -53,6 +54,9 @@ sealed class SettingSection(
     data object Network : SettingSection(MyIcons.network, Res.string.network.asStringSource())
     data object DownloadEngine :
         SettingSection(MyIcons.downloadEngine, Res.string.settings_section_download.asStringSource())
+
+    data object SiteManager :
+        SettingSection(MyIcons.lock, Res.string.site_manager.asStringSource())
 
     data object BrowserIntegration :
         SettingSection(MyIcons.earth, Res.string.browser_integration.asStringSource())
@@ -85,6 +89,7 @@ class DesktopSettingsComponent(
     private val customRenderApi by inject<CustomRenderApi>()
     private val folderMigrationService by inject<DownloadFolderMigrationService>()
     private val categoryManager by inject<CategoryManager>()
+    val perHostSettingsManager by inject<PerHostSettingsManager>()
 
     private val _folderDraftResetSignal = MutableStateFlow(0)
     val folderDraftResetSignal = _folderDraftResetSignal.asStateFlow()
@@ -290,7 +295,12 @@ class DesktopSettingsComponent(
                     ConfigurableGroup(
                         groupTitle = MutableStateFlow(Res.string.settings_group_site_and_behavior.asStringSource()),
                         nestedConfigurable = listOf(
-                            CommonSettings.perHostSettings(perHostSettingsPageManager),
+                            DesktopSettings.actionItem(
+                                title = Res.string.site_manager.asStringSource(),
+                                description = Res.string.settings_per_host_settings_descriptions.asStringSource(),
+                                buttonText = Res.string.settings_per_host_settings.asStringSource(),
+                                onClick = { setCurrentPage(SiteManager) },
+                            ),
                             CommonSettings.blockAddWhenLoading(appSettings),
                         )
                     ),
@@ -363,6 +373,8 @@ class DesktopSettingsComponent(
                         )
                     ),
                 )
+
+                SiteManager -> emptyList()
             }
         }
     }
@@ -487,6 +499,7 @@ class DesktopSettingsComponent(
     var pages = listOf(
         Appearance,
         DownloadEngine,
+        SiteManager,
         Network,
         BrowserIntegration,
         UpdatesAndMigration,

@@ -116,6 +116,8 @@ import com.abdownloadmanager.shared.util.onqueuecompletion.OnQueueCompletionActi
 import com.abdownloadmanager.shared.util.perhostsettings.IPerHostSettingsStorage
 import com.abdownloadmanager.shared.util.perhostsettings.PerHostSettingsItem
 import com.abdownloadmanager.shared.util.perhostsettings.PerHostSettingsManager
+import com.abdownloadmanager.shared.util.perhostsettings.PerHostSiteSettingsResolver
+import ir.amirab.downloader.SiteSettingsResolver
 import com.abdownloadmanager.shared.util.ui.IMyIcons
 import com.abdownloadmanager.shared.util.proxy.IProxyStorage
 import com.abdownloadmanager.shared.util.proxy.ProxyData
@@ -268,7 +270,8 @@ val downloaderModule = module {
             get(),
             get<DownloadFoldersRegistry>().registerAndGet(
                 definedPaths.downloadDataDir
-            )
+            ),
+            siteSettingsResolver = getOrNull<SiteSettingsResolver>(),
         )
     }.bind(DownloadManagerMinimalControl::class)
     single {
@@ -832,6 +835,9 @@ val appModule = module {
     }
     single {
         PerHostSettingsManager(get())
+    }
+    single<SiteSettingsResolver> {
+        PerHostSiteSettingsResolver(get())
     }
     single { NotificationManager() }
 

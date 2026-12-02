@@ -8,15 +8,21 @@ import com.abdownloadmanager.integration.IntegrationHandler
 import com.abdownloadmanager.integration.model.*
 import com.abdownloadmanager.shared.downloaderinui.BasicDownloadItem
 import com.abdownloadmanager.shared.downloaderinui.DownloaderInUiRegistry
+import com.abdownloadmanager.shared.downloaderinui.http.applyToHLSDownload
+import com.abdownloadmanager.shared.downloaderinui.http.applyToHttpDownload
 import com.abdownloadmanager.shared.pages.adddownload.AddDownloadCredentialsInUiProps
 import com.abdownloadmanager.shared.pages.adddownload.ImportOptions
 import com.abdownloadmanager.shared.pages.adddownload.SilentImportOptions
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import com.abdownloadmanager.shared.util.DownloadSystem
+import com.abdownloadmanager.shared.util.perhostsettings.PerHostSettingsManager
+import com.abdownloadmanager.shared.util.perhostsettings.getSettingsForURL
 import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.downloaditem.EmptyContext
 import ir.amirab.downloader.downloaditem.hls.HLSDownloadCredentials
+import ir.amirab.downloader.downloaditem.hls.HLSDownloadItem
 import ir.amirab.downloader.downloaditem.http.HttpDownloadCredentials
+import ir.amirab.downloader.downloaditem.http.HttpDownloadItem
 import ir.amirab.downloader.queue.QueueManager
 import ir.amirab.downloader.utils.OnDuplicateStrategy
 import org.koin.core.component.KoinComponent
@@ -30,6 +36,7 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
     private val downloaderInUiRegistry by inject<DownloaderInUiRegistry>()
     private val themeManager by inject<ThemeManager>()
     private val extensionSyncStorage by inject<ExtensionSyncStorage>()
+    private val perHostSettingsManager by inject<PerHostSettingsManager>()
 
     override suspend fun addDownloadByGui(
         request: AddDownloadsFromIntegration
@@ -105,7 +112,7 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
         val downloaderInUi = downloaderInUiRegistry.getDownloaderOf(
             addDownloaderInUiProps.credentials
         ) ?: error("Downloader for ${addDownloaderInUiProps.credentials::class.qualifiedName} not found")
-        val downloadItem = downloaderInUi.createBareDownloadItem(
+        val bareItem = downloaderInUi.createBareDownloadItem(
             addDownloaderInUiProps.credentials,
             basicDownloadItem = BasicDownloadItem(
                 folder = task.folder ?: appSettings.saveLocation.value,
@@ -113,6 +120,16 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
                 ?: task.downloadSource.link.substringAfterLast("/"),
             ),
         )
+        val matchedSite = perHostSettingsManager.getSettingsForURL(task.downloadSource.link)
+        val downloadItem = if (matchedSite != null) {
+            when (bareItem) {
+                is HttpDownloadItem -> matchedSite.applyToHttpDownload(bareItem)
+                is HLSDownloadItem -> matchedSite.applyToHLSDownload(bareItem)
+                else -> bareItem
+            }
+        } else {
+            bareItem
+        }
         val id = downloadSystem.addDownload(
             newDownload = NewDownloadItemProps(
                 downloadItem = downloadItem,

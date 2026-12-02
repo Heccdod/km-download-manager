@@ -462,6 +462,10 @@ class DownloadQueue(
                     false
                 }
 
+                !downloadEvents.canStartJobByHostConcurrency(it, activeItems.toSet()) -> {
+                    false
+                }
+
                 else -> true
             }
         }.also {

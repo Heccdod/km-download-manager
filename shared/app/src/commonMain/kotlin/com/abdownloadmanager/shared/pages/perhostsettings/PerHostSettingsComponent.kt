@@ -8,6 +8,7 @@ import com.abdownloadmanager.shared.ui.configurable.item.StringConfigurable
 import com.abdownloadmanager.shared.ui.configurable.ConfigurableGroup
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.repository.BaseAppRepository
+import com.abdownloadmanager.shared.settings.UserAgentPresets
 import com.abdownloadmanager.shared.util.BaseComponent
 import com.abdownloadmanager.shared.util.EmptyStringSource
 import com.abdownloadmanager.shared.util.convertPositiveSpeedToHumanReadable
@@ -244,6 +245,7 @@ abstract class BasePerHostSettingsComponent(
                                 copy(userAgent = it.takeIf { it.isNotBlank() })
                             }
                         ),
+                        presets = UserAgentPresets.asPairs(),
                         describe = {
                             EmptyStringSource
                         }
