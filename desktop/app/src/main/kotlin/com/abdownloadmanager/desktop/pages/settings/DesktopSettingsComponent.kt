@@ -111,9 +111,6 @@ class DesktopSettingsComponent(
     private val _themeEditorState = MutableStateFlow<ThemeEditorUiState?>(null)
     val themeEditorState = _themeEditorState.asStateFlow()
 
-    private val _showBackgroundCustomizeDialog = MutableStateFlow(false)
-    val showBackgroundCustomizeDialog = _showBackgroundCustomizeDialog.asStateFlow()
-
     private val _showToolbarCustomizeDialog = MutableStateFlow(false)
     val showToolbarCustomizeDialog = _showToolbarCustomizeDialog.asStateFlow()
 
@@ -128,6 +125,13 @@ class DesktopSettingsComponent(
         _themeEditorState.value = ThemeEditorUiState(isCreating = false, sourceTheme = colors)
     }
 
+    fun openCurrentThemeEditor() {
+        _themeEditorState.value = ThemeEditorUiState(
+            isCreating = false,
+            sourceTheme = themeManager.currentThemeColor.value,
+        )
+    }
+
     fun openCreateCustomTheme() {
         _themeEditorState.value = ThemeEditorUiState(
             isCreating = true,
@@ -137,14 +141,6 @@ class DesktopSettingsComponent(
 
     fun closeThemeEditor() {
         _themeEditorState.value = null
-    }
-
-    fun openBackgroundCustomizeDialog() {
-        _showBackgroundCustomizeDialog.value = true
-    }
-
-    fun closeBackgroundCustomizeDialog() {
-        _showBackgroundCustomizeDialog.value = false
     }
 
     fun openToolbarCustomizeDialog() {
@@ -204,10 +200,10 @@ class DesktopSettingsComponent(
                     ConfigurableGroup(
                         nestedConfigurable = listOf(
                             DesktopSettings.actionItem(
-                                title = Res.string.settings_background_custom.asStringSource(),
-                                description = Res.string.settings_background_custom_description.asStringSource(),
+                                title = Res.string.settings_theme_customize_current.asStringSource(),
+                                description = Res.string.settings_theme_customize_current_description.asStringSource(),
                                 buttonText = Res.string.settings_customize_button.asStringSource(),
-                                onClick = ::openBackgroundCustomizeDialog,
+                                onClick = ::openCurrentThemeEditor,
                             ),
                         )
                     ),

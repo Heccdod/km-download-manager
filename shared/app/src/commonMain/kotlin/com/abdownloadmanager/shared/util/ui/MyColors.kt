@@ -45,6 +45,10 @@ data class MyColors(
     val onInfo: Color,
     val isLight: Boolean,
     val backgroundPresetId: String? = null,
+    val customBackgroundPath: String? = null,
+    val backgroundOpacity: Float? = null,
+    val backgroundBlurRadiusDp: Float? = null,
+    val backgroundReadabilityOverlay: Float? = null,
 ) {
 
     val warningGradient: Brush by lazy {
@@ -162,6 +166,10 @@ private object AnimateMyColors {
             name = toBeAnimated.name,
             id = toBeAnimated.id,
             backgroundPresetId = toBeAnimated.backgroundPresetId,
+            customBackgroundPath = toBeAnimated.customBackgroundPath,
+            backgroundOpacity = toBeAnimated.backgroundOpacity,
+            backgroundBlurRadiusDp = toBeAnimated.backgroundBlurRadiusDp,
+            backgroundReadabilityOverlay = toBeAnimated.backgroundReadabilityOverlay,
         )
     }
 
@@ -233,6 +241,10 @@ private object AnimateMyColorsWithSingleTransition {
             name = toBeAnimated.name,
             id = toBeAnimated.id,
             backgroundPresetId = toBeAnimated.backgroundPresetId,
+            customBackgroundPath = toBeAnimated.customBackgroundPath,
+            backgroundOpacity = toBeAnimated.backgroundOpacity,
+            backgroundBlurRadiusDp = toBeAnimated.backgroundBlurRadiusDp,
+            backgroundReadabilityOverlay = toBeAnimated.backgroundReadabilityOverlay,
         )
     }
 }

@@ -53,18 +53,26 @@ class AppearanceAndThemeCustomizationTest {
             val manager1 = ThemeManager(scope1, storage1, FakeSystemThemeDetector(), persistence)
             manager1.boot()
 
-            // 1. 新增自定义主题并持久化（含关联背景 Preset ID）
+            // 1. 新增自定义主题并持久化（含关联背景预设与自定义背景参数）
             val customBase = DefaultThemes.dark.copy(
                 id = "",
                 name = "Emerald Neon",
                 primary = Color(0xFF00E676),
-                backgroundPresetId = "moonlit_night",
+                backgroundPresetId = null,
+                customBackgroundPath = "/tmp/emerald_bg.jpg",
+                backgroundOpacity = 0.62f,
+                backgroundBlurRadiusDp = 8f,
+                backgroundReadabilityOverlay = 0.25f,
             )
             val created = manager1.saveTheme(customBase, selectAfterSave = true)
             assertTrue(created.id.startsWith("custom_theme_"))
             assertEquals("Emerald Neon", created.name)
             assertEquals(Color(0xFF00E676), manager1.currentThemeColor.value.primary)
-            assertEquals("moonlit_night", manager1.currentThemeColor.value.backgroundPresetId)
+            assertNull(manager1.currentThemeColor.value.backgroundPresetId)
+            assertEquals("/tmp/emerald_bg.jpg", manager1.currentThemeColor.value.customBackgroundPath)
+            assertEquals(0.62f, manager1.currentThemeColor.value.backgroundOpacity)
+            assertEquals(8f, manager1.currentThemeColor.value.backgroundBlurRadiusDp)
+            assertEquals(0.25f, manager1.currentThemeColor.value.backgroundReadabilityOverlay)
             assertFalse(manager1.isBuiltInTheme(created.id))
 
             // 校验 5 套内置 LX Music 风格一体化艺术主题
@@ -97,6 +105,10 @@ class AppearanceAndThemeCustomizationTest {
             manager2.boot()
             assertEquals("Emerald Neon", manager2.currentThemeColor.value.name)
             assertEquals(Color(0xFF00E676), manager2.currentThemeColor.value.primary)
+            assertEquals("/tmp/emerald_bg.jpg", manager2.currentThemeColor.value.customBackgroundPath)
+            assertEquals(0.62f, manager2.currentThemeColor.value.backgroundOpacity)
+            assertEquals(8f, manager2.currentThemeColor.value.backgroundBlurRadiusDp)
+            assertEquals(0.25f, manager2.currentThemeColor.value.backgroundReadabilityOverlay)
             assertEquals(Color(0xFFFF5722), manager2.getThemeById(DefaultThemes.light.id)?.primary)
 
             // 4. 还原内置主题应撤销覆盖；删除当前自定义主题应回退到默认主题

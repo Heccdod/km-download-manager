@@ -61,6 +61,10 @@ data class CustomThemeEntry(
     val info: String,
     val onInfo: String,
     val backgroundPresetId: String? = null,
+    val customBackgroundPath: String? = null,
+    val backgroundOpacity: Float? = null,
+    val backgroundBlurRadiusDp: Float? = null,
+    val backgroundReadabilityOverlay: Float? = null,
 ) {
     fun toMyColors(): MyColors? {
         val primaryColor = parseHexColorOrNull(primary) ?: return null
@@ -105,6 +109,10 @@ data class CustomThemeEntry(
             onInfo = onInfoColor,
             isLight = isLight,
             backgroundPresetId = backgroundPresetId,
+            customBackgroundPath = customBackgroundPath,
+            backgroundOpacity = backgroundOpacity,
+            backgroundBlurRadiusDp = backgroundBlurRadiusDp,
+            backgroundReadabilityOverlay = backgroundReadabilityOverlay,
         )
     }
 
@@ -133,6 +141,10 @@ data class CustomThemeEntry(
                 info = colors.info.toHexRgb(),
                 onInfo = colors.onInfo.toHexRgb(),
                 backgroundPresetId = colors.backgroundPresetId,
+                customBackgroundPath = colors.customBackgroundPath,
+                backgroundOpacity = colors.backgroundOpacity,
+                backgroundBlurRadiusDp = colors.backgroundBlurRadiusDp,
+                backgroundReadabilityOverlay = colors.backgroundReadabilityOverlay,
             )
         }
     }
@@ -455,6 +467,6 @@ private fun MyColors.toThemeInfo(): ThemeInfo {
     return ThemeInfo(
         id = id,
         name = localizedName,
-        color = if (backgroundPresetId != null) primary else surface,
+        color = if (backgroundPresetId != null || !customBackgroundPath.isNullOrBlank()) primary else surface,
     )
 }

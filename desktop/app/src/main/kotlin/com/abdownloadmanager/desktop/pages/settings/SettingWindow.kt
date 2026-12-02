@@ -6,13 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.v2.WindowBoundsProvider
 import androidx.compose.ui.window.v2.WindowPositionProvider
 import androidx.compose.ui.window.v2.WindowSizeProvider
 import androidx.compose.ui.window.v2.rememberWindowState
 import com.abdownloadmanager.desktop.AppComponent
-import com.abdownloadmanager.desktop.pages.appearance.BackgroundCustomizeDialog
 import com.abdownloadmanager.desktop.pages.appearance.ThemeEditorDialog
 import com.abdownloadmanager.desktop.pages.appearance.ToolbarCustomizeDialog
 import com.abdownloadmanager.desktop.ui.util.rememberMyFilePickerLauncher
@@ -41,10 +42,15 @@ private fun SettingWindow(
     settingsComponent: DesktopSettingsComponent,
     onRequestCloseWindow: () -> Unit,
 ) {
+    val savedSize = settingsComponent.windowSize.value
+    val initialSize = DpSize(
+        width = savedSize.width.coerceAtLeast(840.dp),
+        height = savedSize.height.coerceAtLeast(560.dp),
+    )
     val windowState = rememberWindowState(
         initialBoundsProvider = WindowBoundsProvider(
             sizeProvider = WindowSizeProvider.Fixed(
-                size = settingsComponent.windowSize.value,
+                size = initialSize,
             ),
             positionProvider = WindowPositionProvider.CenteredOnScreen
         )
@@ -61,6 +67,7 @@ private fun SettingWindow(
         onCloseRequest = {
             onRequestCloseWindow()
         },
+        minSize = DpSize(720.dp, 480.dp),
         windowController = rememberWindowController(
             title = myStringResource(Res.string.settings),
         ),
@@ -92,7 +99,6 @@ private fun SettingWindow(
         }
 //        Spacer(Modifier.fillMaxWidth().height(1.dp).background(myColors.surface))
         val themeEditorState by settingsComponent.themeEditorState.collectAsState()
-        val showBgCustomize by settingsComponent.showBackgroundCustomizeDialog.collectAsState()
         val showToolbarCustomize by settingsComponent.showToolbarCustomizeDialog.collectAsState()
         val showExtShortcuts by settingsComponent.showExtensionShortcutsDialog.collectAsState()
         val showFloatingBarConfig by settingsComponent.showFloatingBarConfigDialog.collectAsState()
@@ -101,12 +107,8 @@ private fun SettingWindow(
         ThemeEditorDialog(
             state = themeEditorState,
             themeManager = settingsComponent.themeManager,
-            onDismiss = settingsComponent::closeThemeEditor,
-        )
-        BackgroundCustomizeDialog(
-            visible = showBgCustomize,
             appearanceManager = settingsComponent.appearanceManager,
-            onDismiss = settingsComponent::closeBackgroundCustomizeDialog,
+            onDismiss = settingsComponent::closeThemeEditor,
         )
         ToolbarCustomizeDialog(
             visible = showToolbarCustomize,

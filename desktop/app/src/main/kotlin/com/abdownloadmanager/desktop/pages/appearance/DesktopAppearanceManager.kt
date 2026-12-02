@@ -8,6 +8,7 @@ import com.abdownloadmanager.desktop.storage.DesktopDefinedPaths
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import com.abdownloadmanager.shared.ui.theme.parseHexColorOrNull
 import com.abdownloadmanager.shared.ui.theme.toHexRgb
+import com.abdownloadmanager.shared.util.ui.MyColors
 import ir.amirab.util.compose.IconSource
 import ir.amirab.util.flow.combineStateFlows
 import ir.amirab.util.flow.mapStateFlow
@@ -27,6 +28,12 @@ data class EffectiveBackgroundRenderState(
     val opacity: Float,
     val blurRadiusDp: Float,
     val readabilityOverlay: Float,
+)
+
+private data class ThemeBackdropKey(
+    val themeId: String,
+    val backgroundPresetId: String?,
+    val customBackgroundPath: String?,
 )
 
 /**
@@ -60,14 +67,30 @@ class DesktopAppearanceManager(
         } else {
             null
         }
-        val useThemeTuning = cfg.backgroundMode == BackgroundMode.FOLLOW_THEME &&
-            cfg.useThemeDefaultBackdropTuning &&
-            themePreset != null
+        val hasCustomThemeBg = cfg.backgroundMode == BackgroundMode.FOLLOW_THEME &&
+            !themeColors.customBackgroundPath.isNullOrBlank()
+        val hasThemePreset = cfg.backgroundMode == BackgroundMode.FOLLOW_THEME && themePreset != null
+
+        val resolvedOpacity = when {
+            hasCustomThemeBg -> (themeColors.backgroundOpacity ?: cfg.backgroundOpacity.takeIf { !cfg.useThemeDefaultBackdropTuning } ?: 0.45f).coerceIn(0f, 1f)
+            hasThemePreset -> (themeColors.backgroundOpacity ?: if (cfg.useThemeDefaultBackdropTuning) themePreset!!.defaultOpacity else cfg.backgroundOpacity).coerceIn(0f, 1f)
+            else -> cfg.backgroundOpacity
+        }
+        val resolvedBlur = when {
+            hasCustomThemeBg || hasThemePreset -> (themeColors.backgroundBlurRadiusDp ?: cfg.backgroundBlurRadiusDp).coerceIn(0f, 24f)
+            else -> cfg.backgroundBlurRadiusDp
+        }
+        val resolvedOverlay = when {
+            hasCustomThemeBg -> (themeColors.backgroundReadabilityOverlay ?: cfg.backgroundReadabilityOverlay.takeIf { !cfg.useThemeDefaultBackdropTuning } ?: 0.18f).coerceIn(0f, 0.85f)
+            hasThemePreset -> (themeColors.backgroundReadabilityOverlay ?: if (cfg.useThemeDefaultBackdropTuning) themePreset!!.defaultReadabilityOverlay else cfg.backgroundReadabilityOverlay).coerceIn(0f, 0.85f)
+            else -> cfg.backgroundReadabilityOverlay
+        }
+
         EffectiveBackgroundRenderState(
             bitmap = bitmap,
-            opacity = if (useThemeTuning) themePreset.defaultOpacity else cfg.backgroundOpacity,
-            blurRadiusDp = cfg.backgroundBlurRadiusDp,
-            readabilityOverlay = if (useThemeTuning) themePreset.defaultReadabilityOverlay else cfg.backgroundReadabilityOverlay,
+            opacity = resolvedOpacity,
+            blurRadiusDp = resolvedBlur,
+            readabilityOverlay = resolvedOverlay,
         )
     }
 
@@ -86,23 +109,24 @@ class DesktopAppearanceManager(
 
     init {
         observeThemeBackdropChanges()
-        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value.backgroundPresetId)
+        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
         refreshToolbarIconsAsync(_config.value)
         preloadPresetThumbnailsAsync()
     }
 
     private fun observeThemeBackdropChanges() {
         scope.launch {
-            var lastObservedThemeKey: Pair<String, String?>? = null
+            var lastObservedKey: ThemeBackdropKey? = null
             themeManager.currentThemeColor
-                .map { it.id to it.backgroundPresetId }
+                .map { ThemeBackdropKey(it.id, it.backgroundPresetId, it.customBackgroundPath) }
                 .distinctUntilChanged()
-                .collect { (themeId, presetId) ->
-                    val isFirst = lastObservedThemeKey == null
-                    lastObservedThemeKey = themeId to presetId
+                .collect { key ->
+                    val isFirst = lastObservedKey == null
+                    lastObservedKey = key
+                    val hasThemeBackdrop = !key.backgroundPresetId.isNullOrBlank() || !key.customBackgroundPath.isNullOrBlank()
                     val cur = _config.value
-                    // 若用户主动选用了带专属艺术背景的主题（非首次初始化），只要未固定为本地自定义文件，即自动联动切换背景
-                    if (!isFirst && presetId != null && cur.backgroundMode != BackgroundMode.CUSTOM_FILE && cur.backgroundMode != BackgroundMode.FOLLOW_THEME) {
+                    // 若用户主动切换或保存了带专属背景的主题，切回跟随主题模式以免旧独立设置遮蔽主题背景
+                    if (!isFirst && hasThemeBackdrop && cur.backgroundMode != BackgroundMode.FOLLOW_THEME) {
                         commitConfig {
                             it.copy(
                                 backgroundMode = BackgroundMode.FOLLOW_THEME,
@@ -110,7 +134,7 @@ class DesktopAppearanceManager(
                             )
                         }
                     }
-                    refreshBackgroundBitmapAsync(_config.value, presetId)
+                    refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
                 }
         }
     }
@@ -149,7 +173,7 @@ class DesktopAppearanceManager(
                 useThemeDefaultBackdropTuning = true,
             )
         }
-        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value.backgroundPresetId)
+        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
     }
 
     fun selectPresetBackground(presetId: String) {
@@ -162,7 +186,7 @@ class DesktopAppearanceManager(
                 backgroundReadabilityOverlay = preset.defaultReadabilityOverlay,
             )
         }
-        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value.backgroundPresetId)
+        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
     }
 
     fun disableBackground() {
@@ -172,6 +196,41 @@ class DesktopAppearanceManager(
         _currentBackgroundBitmap.value = null
     }
 
+    /**
+     * 导入图片供特定主题作为自定义背景，保留已有其他主题的背景文件不被误删。
+     */
+    fun importThemeBackgroundFile(sourceFile: File): String? {
+        if (!sourceFile.exists() || !sourceFile.isFile) return null
+        val ext = sourceFile.extension.lowercase()
+        if (ext !in CustomIconLoader.SUPPORTED_IMAGE_EXTENSIONS) return null
+        CustomIconLoader.loadImageBitmap(sourceFile) ?: return null
+
+        val dir = paths.customBackgroundsDir.toFile().apply { mkdirs() }
+        val destFile = File(dir, "theme_bg_${System.currentTimeMillis()}.$ext")
+        return runCatching {
+            sourceFile.copyTo(destFile, overwrite = true)
+            destFile.absolutePath
+        }.getOrNull()
+    }
+
+    /**
+     * 在 IO 线程异步使用本方法加载预览背景图（支持内置预设与本地自定义文件路径）。
+     */
+    fun loadPreviewBitmap(presetId: String?, customPath: String?): ImageBitmap? {
+        if (!customPath.isNullOrBlank()) {
+            val file = File(customPath)
+            if (file.exists() && file.isFile) {
+                CustomIconLoader.loadImageBitmap(file)?.let { return it }
+            }
+        }
+        if (!presetId.isNullOrBlank()) {
+            findBuiltinBackgroundPreset(presetId)?.let { preset ->
+                return CustomIconLoader.loadResourceBitmap(preset.resourcePath)
+            }
+        }
+        return null
+    }
+
     fun importCustomBackground(sourceFile: File): Boolean {
         if (!sourceFile.exists() || !sourceFile.isFile) return false
         val ext = sourceFile.extension.lowercase()
@@ -179,9 +238,8 @@ class DesktopAppearanceManager(
         val decoded = CustomIconLoader.loadImageBitmap(sourceFile) ?: return false
 
         val dir = paths.customBackgroundsDir.toFile().apply { mkdirs() }
-        // 清理旧自定义背景副本以防无限积累
         dir.listFiles()?.forEach { oldFile ->
-            if (oldFile.isFile) oldFile.delete()
+            if (oldFile.isFile && oldFile.name.startsWith("bg_")) oldFile.delete()
         }
         val destFile = File(dir, "bg_${System.currentTimeMillis()}.$ext")
         return runCatching {
@@ -316,14 +374,12 @@ class DesktopAppearanceManager(
 
     private fun refreshBackgroundBitmapAsync(
         cfg: AppearanceCustomizationConfig,
-        themeBackgroundPresetId: String?,
+        themeColors: MyColors,
     ) {
         scope.launch(Dispatchers.IO) {
             val bitmap = when (cfg.backgroundMode) {
                 BackgroundMode.FOLLOW_THEME -> {
-                    findBuiltinBackgroundPreset(themeBackgroundPresetId)?.let { preset ->
-                        CustomIconLoader.loadResourceBitmap(preset.resourcePath)
-                    }
+                    loadPreviewBitmap(themeColors.backgroundPresetId, themeColors.customBackgroundPath)
                 }
 
                 BackgroundMode.NONE -> null

@@ -190,13 +190,19 @@ fun SettingsPage(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             } else {
-                AnimatedContent(currentConfigurables, modifier = Modifier.weight(1f)) { configurableGroups ->
+                AnimatedContent(currentPage, modifier = Modifier.weight(1f).fillMaxHeight()) { section ->
+                    var cachedGroups by remember(section) { mutableStateOf(currentConfigurables) }
+                    if (section == currentPage) {
+                        cachedGroups = currentConfigurables
+                    }
+                    val configurableGroups = cachedGroups
                     val scrollState = rememberScrollState()
                     val scrollbarAdapter = rememberScrollbarAdapter(scrollState)
-                    Row {
+                    Row(Modifier.fillMaxSize()) {
                         Column(
                             Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .verticalScroll(scrollState)
                                 .padding(
                                     horizontal = 8.dp,
@@ -219,6 +225,7 @@ fun SettingsPage(
                             MultiplatformVerticalScrollbar(
                                 adapter = scrollbarAdapter,
                                 modifier = Modifier
+                                    .fillMaxHeight()
                                     .padding(vertical = 8.dp)
                                     .padding(end = 2.dp),
                             )
