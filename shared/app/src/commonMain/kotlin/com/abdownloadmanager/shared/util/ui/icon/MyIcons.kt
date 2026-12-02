@@ -53,6 +53,7 @@ object MyIcons : BaseMyColors() {
     override val queue = ABDMIcons.Queue.asIconSource("queue")
     override val queueStart = ABDMIcons.QueueStart.asIconSource("queueStart")
     override val queueStop = ABDMIcons.QueueStop.asIconSource("queueStop")
+    override val scheduler = ABDMIcons.Scheduler.asIconSource("scheduler")
 
     override val remove = ABDMIcons.Delete.asIconSource("remove")
     override val clear = ABDMIcons.Clear.asIconSource("clear")

@@ -4,6 +4,7 @@ package ir.amirab.downloader.queue
 
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -15,12 +16,21 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 @Serializable
+enum class ScheduleMode {
+    WEEKLY,
+    ONCE,
+}
+
+@Serializable
 data class ScheduleTimes(
     val daysOfWeek: Set<DayOfWeek>,
     val startTime: LocalTime,
     val endTime: LocalTime,
     val enabledStartTime: Boolean,
     val enabledEndTime: Boolean,
+    val scheduleMode: ScheduleMode = ScheduleMode.WEEKLY,
+    val oneTimeDate: String? = null,
+    val startOnAppBoot: Boolean = false,
 ) {
     init {
         require(daysOfWeek.isNotEmpty()) {
@@ -35,6 +45,9 @@ data class ScheduleTimes(
             endTime = LocalTime(7, 30),
             enabledStartTime = false,
             enabledEndTime = false,
+            scheduleMode = ScheduleMode.WEEKLY,
+            oneTimeDate = null,
+            startOnAppBoot = false,
         )
     }
 
@@ -43,8 +56,8 @@ data class ScheduleTimes(
     }
 
 
-    private fun getNearestDayOfWork(forTime: LocalTime): Int {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+    private fun getNearestDayOfWork(forTime: LocalTime, nowMs: Long = Clock.System.now().toEpochMilliseconds()): Int {
+        val now = kotlin.time.Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(TimeZone.currentSystemDefault())
         var currentDay = now.dayOfWeek
         val currentTime = now.time
         var count = 0
@@ -70,12 +83,35 @@ data class ScheduleTimes(
 
     }
 
-    fun getNearestTimeToStart(): Long {
-        val now = Clock.System.now()
+    private fun resolveOnceTimeOrNull(targetTime: LocalTime, nowMs: Long): Long? {
+        val dateStr = oneTimeDate?.trim().takeIf { !it.isNullOrEmpty() } ?: return null
+        val parsedDate = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: return null
+        val targetMs = LocalDateTime(parsedDate, targetTime)
+            .toInstant(TimeZone.currentSystemDefault())
+            .toEpochMilliseconds()
+        return targetMs.takeIf { it > nowMs }
+    }
+
+    fun getNextStartEpochMillisOrNull(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long? {
+        return when (scheduleMode) {
+            ScheduleMode.WEEKLY -> getNearestTimeToStart(nowMs)
+            ScheduleMode.ONCE -> resolveOnceTimeOrNull(startTime, nowMs)
+        }
+    }
+
+    fun getNextStopEpochMillisOrNull(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long? {
+        return when (scheduleMode) {
+            ScheduleMode.WEEKLY -> getNearestTimeToStop(nowMs)
+            ScheduleMode.ONCE -> resolveOnceTimeOrNull(endTime, nowMs)
+        }
+    }
+
+    fun getNearestTimeToStart(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long {
+        val now = kotlin.time.Instant.fromEpochMilliseconds(nowMs)
 
         val nextTime = now
             .plus(
-                getNearestDayOfWork(startTime),
+                getNearestDayOfWork(startTime, nowMs),
                 DateTimeUnit.DAY,
                 TimeZone.currentSystemDefault()
             )
@@ -86,12 +122,12 @@ data class ScheduleTimes(
         return nextTime.toEpochMilliseconds()
     }
 
-    fun getNearestTimeToStop(): Long {
+    fun getNearestTimeToStop(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long {
         val stopTime = this.endTime
-        val now = Clock.System.now()
+        val now = kotlin.time.Instant.fromEpochMilliseconds(nowMs)
         val nextTime = now
             .plus(
-                getNearestDayOfWork(stopTime),
+                getNearestDayOfWork(stopTime, nowMs),
                 DateTimeUnit.DAY,
                 TimeZone.currentSystemDefault()
             )

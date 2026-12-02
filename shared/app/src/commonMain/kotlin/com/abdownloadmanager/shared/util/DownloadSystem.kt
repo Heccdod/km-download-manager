@@ -25,6 +25,7 @@ import ir.amirab.downloader.monitor.ProcessingDownloadItemState
 import ir.amirab.downloader.monitor.isDownloadActiveFlow
 import ir.amirab.downloader.queue.ManualDownloadQueue
 import ir.amirab.downloader.queue.QueueManager
+import ir.amirab.downloader.queue.startAutoStartOnBootQueues
 import ir.amirab.downloader.utils.OnDuplicateStrategy
 import ir.amirab.util.suspendGuardedEntry
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,7 @@ class DownloadSystem(
             failedDownloads.boot()
             onDownloadCompletionActionRunner.startListening()
             onQueueEventActionRunner.startListening()
+            queueManager.startAutoStartOnBootQueues()
         }
     }
 

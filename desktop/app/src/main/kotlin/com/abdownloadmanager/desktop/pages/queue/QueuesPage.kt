@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.abdownloadmanager.desktop.ui.util.rememberMyFilePickerLauncher
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.ui.configurable.ConfigurableGroup
 import com.abdownloadmanager.shared.ui.configurable.RenderConfigurableGroup
@@ -32,6 +33,7 @@ import com.abdownloadmanager.shared.util.ui.myColors
 import com.abdownloadmanager.shared.util.ui.theme.myShapes
 import com.abdownloadmanager.shared.util.ui.theme.myTextSizes
 import com.abdownloadmanager.shared.util.ui.widget.MyIcon
+import io.github.vinceglb.filekit.dialogs.FileKitType
 import ir.amirab.downloader.downloaditem.DownloadJobStatus
 import ir.amirab.downloader.monitor.IDownloadItemState
 import ir.amirab.downloader.monitor.statusOrFinished
@@ -360,6 +362,16 @@ private fun RenderQueueConfig(
     component: QueueInfoComponent,
 ) {
     val configurables: List<ConfigurableGroup> = component.configurations
+    val extraSettings by component.extraDownloadItemSettingsFlow.collectAsState()
+    val filePicker = rememberMyFilePickerLauncher(
+        title = myStringResource(Res.string.queue_open_file_on_completion),
+        fileTypes = FileKitType.File(),
+        onResult = { selectedPath ->
+            if (!selectedPath.isNullOrBlank()) {
+                component.updateOpenFilePathOnFinish(selectedPath)
+            }
+        },
+    )
     val scrollState = rememberScrollState()
     VerticalScrollableContent(scrollState) {
         Column(
@@ -371,7 +383,7 @@ private fun RenderQueueConfig(
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            for ((index, cfgGroup) in configurables.withIndex()) {
+            for ((_, cfgGroup) in configurables.withIndex()) {
                 RenderConfigurableGroup(
                     cfgGroup,
                     Modifier,
@@ -380,6 +392,45 @@ private fun RenderQueueConfig(
                         horizontal = 16.dp
                     ),
                 )
+            }
+            // 完成后打开指定文件（可浏览或手动填写路径）
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(myShapes.defaultRounded)
+                    .background(myColors.surface / 0.5f)
+                    .border(1.dp, myColors.onBackground / 0.08f, myShapes.defaultRounded)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    myStringResource(Res.string.queue_open_file_on_completion),
+                    fontWeight = FontWeight.Medium,
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MyTextField(
+                        text = extraSettings.openFilePathOnFinish.orEmpty(),
+                        onTextChange = component::updateOpenFilePathOnFinish,
+                        placeholder = myStringResource(Res.string.queue_open_file_on_completion_placeholder),
+                        textPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    ActionButton(
+                        text = myStringResource(Res.string.browse),
+                        onClick = { filePicker.launch() },
+                    )
+                    if (!extraSettings.openFilePathOnFinish.isNullOrEmpty()) {
+                        IconActionButton(
+                            icon = MyIcons.clear,
+                            contentDescription = Res.string.clear.asStringSource(),
+                            onClick = { component.updateOpenFilePathOnFinish(null) },
+                        )
+                    }
+                }
             }
         }
     }

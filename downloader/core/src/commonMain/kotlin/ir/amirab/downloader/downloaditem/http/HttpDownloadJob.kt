@@ -468,6 +468,9 @@ class HttpDownloadJob(
 
     // for this download job only, it has higher priority than download manager settings
     var _maxAllowedRetries: Int? = null
+    override fun setMaxAllowedRetriesOverride(retries: Int?) {
+        _maxAllowedRetries = retries
+    }
     fun getMaxAllowedRetries(): Int {
         return _maxAllowedRetries ?: downloadManager.settings.maxDownloadRetryCount
     }

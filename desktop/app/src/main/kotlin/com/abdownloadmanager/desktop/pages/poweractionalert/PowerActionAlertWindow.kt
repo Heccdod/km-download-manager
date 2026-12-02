@@ -39,6 +39,7 @@ import com.abdownloadmanager.shared.util.ui.theme.LocalUiScale
 import com.abdownloadmanager.shared.util.ui.theme.myTextSizes
 import ir.amirab.util.compose.asStringSource
 import ir.amirab.util.compose.resources.myStringResource
+import ir.amirab.util.desktop.poweraction.PowerActionConfig
 import ir.amirab.util.desktop.screen.applyUiScale
 
 @Composable
@@ -63,6 +64,11 @@ private fun PowerActionAlertWindow(
             positionProvider = WindowPositionProvider.CenteredOnScreen
         )
     )
+    val alertTitle = when (component.powerActionConfig.type) {
+        PowerActionConfig.Type.Shutdown -> myStringResource(Res.string.shutdown_alert)
+        PowerActionConfig.Type.Hibernate -> myStringResource(Res.string.hibernate_alert)
+        PowerActionConfig.Type.Sleep -> myStringResource(Res.string.sleep_alert)
+    }
     CustomWindow(
         onCloseRequest = component::performCancel,
         state = windowState,
@@ -71,7 +77,7 @@ private fun PowerActionAlertWindow(
         onRequestMinimize = null,
         onRequestToggleMaximize = null,
         windowController = rememberWindowController(
-            title = myStringResource(Res.string.shutdown_alert),
+            title = alertTitle,
         ),
     ) {
         PowerActionAlertPage(component)
@@ -143,11 +149,26 @@ private fun PowerActionAlertPage(component: PowerActionComponent) {
             }
             Spacer(Modifier.width(16.dp))
             Column {
+                val soonTitle = when (component.powerActionConfig.type) {
+                    PowerActionConfig.Type.Shutdown -> Res.string.system_shutdown_soon
+                    PowerActionConfig.Type.Hibernate -> Res.string.system_hibernate_soon
+                    PowerActionConfig.Type.Sleep -> Res.string.system_sleep_soon
+                }
+                val failedTitle = when (component.powerActionConfig.type) {
+                    PowerActionConfig.Type.Shutdown -> Res.string.system_shutdown_failed
+                    PowerActionConfig.Type.Hibernate -> Res.string.system_hibernate_failed
+                    PowerActionConfig.Type.Sleep -> Res.string.system_sleep_failed
+                }
+                val soonDesc = when (component.powerActionConfig.type) {
+                    PowerActionConfig.Type.Shutdown -> Res.string.system_shutdown_soon_description
+                    PowerActionConfig.Type.Hibernate -> Res.string.system_hibernate_soon_description
+                    PowerActionConfig.Type.Sleep -> Res.string.system_sleep_soon_description
+                }
                 Text(
                     if (powerActionError == null) {
-                        myStringResource(Res.string.system_shutdown_soon)
+                        myStringResource(soonTitle)
                     } else {
-                        myStringResource(Res.string.system_shutdown_failed)
+                        myStringResource(failedTitle)
                     },
                     fontSize = myTextSizes.x3l,
                     fontWeight = FontWeight.Bold,
@@ -162,7 +183,7 @@ private fun PowerActionAlertPage(component: PowerActionComponent) {
                 ) {
                     Spacer(Modifier.height(4.dp))
                     val description = if (powerActionError == null) {
-                        myStringResource(Res.string.system_shutdown_soon_description)
+                        myStringResource(soonDesc)
                     } else {
                         (powerActionError
                             .localizedMessage
@@ -192,6 +213,7 @@ private fun PowerActionAlertPage(component: PowerActionComponent) {
         }
         Actions(
             modifier = Modifier,
+            actionType = component.powerActionConfig.type,
             isShuttingDown = component.isShuttingDown.collectAsState().value,
             cancel = cancel,
             performPowerActionNow = performPowerActionNow,
@@ -202,10 +224,16 @@ private fun PowerActionAlertPage(component: PowerActionComponent) {
 @Composable
 private fun Actions(
     modifier: Modifier,
+    actionType: PowerActionConfig.Type,
     isShuttingDown: Boolean,
     cancel: () -> Unit,
     performPowerActionNow: () -> Unit,
 ) {
+    val actionNowText = when (actionType) {
+        PowerActionConfig.Type.Shutdown -> Res.string.shutdown_now
+        PowerActionConfig.Type.Hibernate -> Res.string.hibernate_now
+        PowerActionConfig.Type.Sleep -> Res.string.sleep_now
+    }
     Column(modifier) {
         Spacer(
             Modifier
@@ -223,7 +251,7 @@ private fun Actions(
             horizontalArrangement = Arrangement.End,
         ) {
             ActionButton(
-                Res.string.shutdown_now.asStringSource().rememberString(),
+                actionNowText.asStringSource().rememberString(),
                 enabled = !isShuttingDown,
                 modifier = Modifier,
                 onClick = performPowerActionNow,

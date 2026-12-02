@@ -286,3 +286,13 @@ fun QueueManager.queueModelsFlow(): Flow<List<QueueModel>> {
 fun DownloadQueue.isMainQueue(): Boolean {
     return DefaultQueueInfo.ID == id
 }
+
+fun QueueManager.startAutoStartOnBootQueues() {
+    queues.value.forEach { queue ->
+        if (queue.getQueueModel().scheduledTimes.startOnAppBoot &&
+            queue.getQueueModel().queueItems.isNotEmpty()
+        ) {
+            queue.start()
+        }
+    }
+}

@@ -210,15 +210,17 @@ class DownloadQueue(
         cancelAutoStartJob()
         val scheduleTimes = scheduleTimes
         if (scheduleTimes.enabledStartTime) {
+            val targetTime = scheduleTimes.getNextStartEpochMillisOrNull() ?: return
             autoStartJob = scope.launch {
                 val now = System.currentTimeMillis()
-                delay((scheduleTimes.getNearestTimeToStart() - now).milliseconds)
+                val delayMs = (targetTime - now).coerceAtLeast(0L)
+                delay(delayMs.milliseconds)
                 val wasActive = isQueueActive
                 onEvent(QueueEvent.OnQueueStartTimeReached(id, wasActive))
                 start()
                 //wait a little
                 delay(1.seconds)
-                //for tomorrow
+                // 注册下一次执行（ONCE 模式在下次计算时会返回 null 自动结束）
                 setUpAutoStartJob()
             }
         }
@@ -234,15 +236,17 @@ class DownloadQueue(
         cancelAutoStopJob()
         val scheduleTimes = scheduleTimes
         if (scheduleTimes.enabledEndTime) {
+            val targetTime = scheduleTimes.getNextStopEpochMillisOrNull() ?: return
             autoStopJob = scope.launch {
                 val now = System.currentTimeMillis()
-                delay((scheduleTimes.getNearestTimeToStop() - now).milliseconds)
+                val delayMs = (targetTime - now).coerceAtLeast(0L)
+                delay(delayMs.milliseconds)
                 val wasActive = isQueueActive
                 onEvent(QueueEvent.QueueEndTimeReached(id, wasActive))
                 stop()
                 //wait a little
                 delay(1.seconds)
-                //for tomorrow
+                // 注册下一次执行（ONCE 模式在下次计算时会返回 null 自动结束）
                 setUpAutoStopJob()
             }
         }
@@ -311,6 +315,14 @@ class DownloadQueue(
             )
         }
         shake()
+    }
+
+    fun setMaxRetryCount(value: Int?) {
+        _queueModel.update {
+            it.copy(
+                maxRetryCount = value?.coerceIn(0, 1024)
+            )
+        }
     }
 
     fun move(listOfIds: List<Long>, diff: Int) {
@@ -423,6 +435,7 @@ class DownloadQueue(
     private fun downloadAQueueItemIfPossible(): Boolean {
         return getDownloadableItemFromQueue()?.let {
             activeItems.add(it)
+            downloadEvents.setJobRetryOverride(it, getQueueModel().maxRetryCount)
             scope.launch {
                 downloadEvents.startJob(it, ResumedBy(me))
             }

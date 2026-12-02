@@ -6,9 +6,13 @@ class PowerActionMac : PowerAction {
     override fun initiate(config: PowerActionConfig): Boolean {
         return when (config.type) {
             PowerActionConfig.Type.Shutdown -> shutdown(config.force)
-            PowerActionConfig.Type.Hibernate -> TODO()
-            PowerActionConfig.Type.Sleep -> TODO()
+            PowerActionConfig.Type.Hibernate -> sleep()
+            PowerActionConfig.Type.Sleep -> sleep()
         }
+    }
+
+    private fun sleep(): Boolean {
+        return execAndWait(arrayOf("pmset", "sleepnow"))
     }
 
     private fun shutdown(force: Boolean): Boolean {

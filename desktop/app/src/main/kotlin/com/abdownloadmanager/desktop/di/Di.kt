@@ -19,6 +19,7 @@ import com.abdownloadmanager.desktop.actions.onevennts.DesktopOnDownloadCompleti
 import com.abdownloadmanager.desktop.actions.onevennts.DesktopOnQueueEventActionProvider
 import com.abdownloadmanager.desktop.integration.IntegrationHandlerImp
 import com.abdownloadmanager.desktop.pages.category.DesktopCategoryDialogManager
+import com.abdownloadmanager.desktop.pages.scheduler.ItemScheduleManager
 import com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager
 import com.abdownloadmanager.desktop.pages.appearance.JsonFileAppearanceCustomizationPersistence
 import com.abdownloadmanager.desktop.pages.settings.FontManager
@@ -385,6 +386,14 @@ val downloadSystemModule = module {
             queueManager = get(),
             scope = get(),
             onQueueCompletionActionProvider = get(),
+        )
+    }
+    single {
+        ItemScheduleManager(
+            scope = get(),
+            downloadSystem = get(),
+            downloadMonitor = get(),
+            extraDownloadSettingsStorage = get(),
         )
     }
 }

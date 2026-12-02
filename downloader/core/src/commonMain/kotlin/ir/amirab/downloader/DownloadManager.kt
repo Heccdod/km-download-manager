@@ -319,6 +319,10 @@ class DownloadManager(
         return status is DownloadJobStatus.CanBeResumed
     }
 
+    override fun setJobRetryOverride(id: Long, retries: Int?) {
+        getDownloadJob(id)?.setMaxAllowedRetriesOverride(retries)
+    }
+
     suspend fun stopAll(
         context: DownloadItemContext = EmptyContext,
     ) {

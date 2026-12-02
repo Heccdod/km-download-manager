@@ -3,6 +3,7 @@ package com.abdownloadmanager.desktop.pages.home
 import com.abdownloadmanager.desktop.*
 import com.abdownloadmanager.desktop.actions.*
 import com.abdownloadmanager.desktop.pages.home.sections.DownloadListCells
+import com.abdownloadmanager.desktop.pages.scheduler.ItemScheduleManager
 import com.abdownloadmanager.desktop.storage.PageStatesStorage
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
 import com.abdownloadmanager.shared.ui.widget.NotificationType
@@ -93,6 +94,16 @@ class HomeComponent(
     ContainsShortcuts,
     KoinComponent {
     private val pageStorage: PageStatesStorage by inject()
+    val itemScheduleManager: ItemScheduleManager by inject()
+    val scheduleDialogItemIds = MutableStateFlow<List<Long>?>(null)
+
+    fun openTaskScheduleDialog(itemIds: List<Long>) {
+        scheduleDialogItemIds.value = itemIds.distinct().takeIf { it.isNotEmpty() }
+    }
+
+    fun closeTaskScheduleDialog() {
+        scheduleDialogItemIds.value = null
+    }
     private val appSettings: AppSettingsStorage by inject()
     val appearanceManager: com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager by inject()
     private val updateManager: UpdateManager by inject()
@@ -177,6 +188,7 @@ class HomeComponent(
 //            +toggleQueueAction
             +startQueueGroupAction
             +stopQueueGroupAction
+            +openSchedulerAction
             separator()
             +stopAllAction
             separator()
@@ -410,6 +422,7 @@ class HomeComponent(
         openFolder = this::openFolder,
         requestDelete = this::requestDelete,
         requestShowQRCode = this::requestOpenQRCodeScreen,
+        onRequestSchedule = this::openTaskScheduleDialog,
     )
 
     override val shortcutManager = DesktopShortcutManager().apply {
@@ -444,6 +457,7 @@ class HomeComponent(
         ToolbarEntry.Action(ToolbarActionId.START_QUEUE, startQueueGroupAction),
         ToolbarEntry.Action(ToolbarActionId.STOP_QUEUE, stopQueueGroupAction),
         ToolbarEntry.Action(ToolbarActionId.QUEUES, openQueuesAction),
+        ToolbarEntry.Action(ToolbarActionId.SCHEDULER, openSchedulerAction),
         ToolbarEntry.Separator,
         ToolbarEntry.Action(ToolbarActionId.STOP_ALL, stopAllAction),
         ToolbarEntry.Separator,
@@ -459,6 +473,7 @@ class HomeComponent(
         +startQueueGroupAction
         +stopQueueGroupAction
         +openQueuesAction
+        +openSchedulerAction
         separator()
         +stopAllAction
         separator()

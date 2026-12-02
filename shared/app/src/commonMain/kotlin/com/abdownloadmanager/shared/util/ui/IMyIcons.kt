@@ -48,6 +48,7 @@ interface IMyIcons {
     val queue: IconSource
     val queueStart: IconSource
     val queueStop: IconSource
+    val scheduler: IconSource
     val remove: IconSource
     val clear: IconSource
     val add: IconSource

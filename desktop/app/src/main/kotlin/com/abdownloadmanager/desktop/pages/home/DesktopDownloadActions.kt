@@ -18,6 +18,7 @@ import ir.amirab.util.osfileutil.FileUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import ir.amirab.util.flow.mapStateFlow
 
 class DesktopDownloadActions(
     scope: CoroutineScope,
@@ -34,6 +35,7 @@ class DesktopDownloadActions(
     mainItem: StateFlow<Long?>,
     requestShowQRCode: (List<Long>) -> Unit,
     private val openFolder: (Long) -> Unit,
+    private val onRequestSchedule: (List<Long>) -> Unit,
 ) : AbstractDownloadActions(
     scope = scope,
     downloadSystem = downloadSystem,
@@ -60,6 +62,19 @@ class DesktopDownloadActions(
         }
     )
 
+    // 支持右键正在进行中或未完成的任意任务设置独立计划
+    val scheduleDownloadAction = simpleAction(
+        title = Res.string.schedule_task.asStringSource(),
+        icon = MyIcons.scheduler,
+        checkEnable = selections.mapStateFlow { it.isNotEmpty() },
+        onActionPerformed = {
+            val ids = selections.value.map { it.id }
+            if (ids.isNotEmpty()) {
+                onRequestSchedule(ids)
+            }
+        }
+    )
+
     val menu: List<MenuItem> = buildMenu {
         +openFileAction
         if (FileUtils.isOpenFileWithSupported) {
@@ -69,6 +84,7 @@ class DesktopDownloadActions(
         +resumeAction
         +pauseAction
         separator()
+        +scheduleDownloadAction
         +deleteAction
         +reDownloadAction
         separator()

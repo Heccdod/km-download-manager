@@ -11,6 +11,12 @@ data class DesktopExtraDownloadItemSettings(
     override val id: Long,
     val powerActionTypeOnFinish: PowerActionConfig.Type? = null,
     val powerActionUseForceOnFinish: Boolean = false,
+    val scheduledStartEpochMs: Long? = null,
+    val scheduledStopEpochMs: Long? = null,
+    val maxRetryCount: Int? = null,
+    val openFileOnFinish: Boolean = false,
+    val openFolderOnFinish: Boolean = false,
+    val exitAppOnFinish: Boolean = false,
 ) : IExtraDownloadItemSettings, ContainsPowerActionConfigOnFinish {
 
     override fun getPowerActionConfigOnFinish() = powerActionTypeOnFinish?.let {

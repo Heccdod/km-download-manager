@@ -14,6 +14,7 @@ data class QueueModel(
     val queueItems: List<Long> = emptyList(),
     val scheduledTimes: ScheduleTimes = ScheduleTimes.default(),
     val stopQueueOnEmpty:Boolean=false,
+    val maxRetryCount: Int? = null,
 )
 /**
  * CRUD all queues

@@ -37,6 +37,7 @@ import com.abdownloadmanager.shared.pages.home.category.DefinedStatusCategories
 import com.abdownloadmanager.shared.pages.home.category.DownloadStatusCategoryFilter
 import com.abdownloadmanager.desktop.pages.home.sections.category.StatusFilterItem
 import com.abdownloadmanager.desktop.pages.home.sections.queue.QueuesSection
+import com.abdownloadmanager.desktop.pages.scheduler.TaskScheduleDialog
 import com.abdownloadmanager.desktop.window.custom.TitlePosition
 import com.abdownloadmanager.desktop.window.custom.WindowEnd
 import com.abdownloadmanager.desktop.window.custom.WindowStart
@@ -165,6 +166,14 @@ fun HomePage(component: HomeComponent) {
 
             else -> {}
         }
+    }
+    val scheduleItemIds by component.scheduleDialogItemIds.collectAsState()
+    scheduleItemIds?.let { ids ->
+        TaskScheduleDialog(
+            itemIds = ids,
+            itemScheduleManager = component.itemScheduleManager,
+            onDismiss = component::closeTaskScheduleDialog,
+        )
     }
     showDeletePromptState?.let {
         ShowDeletePrompts(

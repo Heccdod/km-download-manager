@@ -22,6 +22,8 @@ class IntConfigurable(
         it in range
     },
     describe = describe,
+    enabled = enabled,
+    visible = visible,
 ) {
     object Key : Configurable.Key
 

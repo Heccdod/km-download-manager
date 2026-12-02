@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
@@ -25,6 +27,19 @@ class ExtraDownloadSettingsStorage<T : IExtraDownloadItemSettings>(
         extraBufferCapacity = 64,// too big!
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
+    val updates: SharedFlow<T> = lastEmits.asSharedFlow()
+
+    fun getAllIds(): List<Long> {
+        return folder.listFiles()
+            ?.mapNotNull { file ->
+                if (file.isFile && file.extension.equals("json", ignoreCase = true)) {
+                    file.nameWithoutExtension.toLongOrNull()
+                } else {
+                    null
+                }
+            }
+            ?: emptyList()
+    }
 
     override suspend fun deleteExtraDownloadItemSettings(
         downloadId: Long,

@@ -92,6 +92,12 @@ val browserIntegrations = MenuItem.SubMenu(
 // commonUsage but with desktop implementations
 val newQueueAction = createNewQueueAction(scope, appComponent)
 val openQueuesAction = createOpenQueuesAction(appComponent)
+val openSchedulerAction = simpleAction(
+    title = Res.string.scheduler.asStringSource(),
+    icon = MyIcons.scheduler,
+) {
+    appComponent.openQueues()
+}
 val openTranslators = createOpenTranslatorsPageAction(appComponent)
 val openAboutAction = createOpenAboutPage(appComponent)
 val checkForUpdateAction = createCheckForUpdateAction(appComponent.updater)

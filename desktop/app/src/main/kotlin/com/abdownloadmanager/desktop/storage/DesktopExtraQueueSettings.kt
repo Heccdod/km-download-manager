@@ -11,6 +11,8 @@ data class DesktopExtraQueueSettings(
     override val id: Long,
     val powerActionTypeOnFinish: PowerActionConfig.Type? = null,
     val powerActionUseForceOnFinish: Boolean = false,
+    val openFilePathOnFinish: String? = null,
+    val exitAppOnFinish: Boolean = false,
 ) : IExtraQueueSettings, ContainsPowerActionConfigOnFinish {
 
     override fun getPowerActionConfigOnFinish() = powerActionTypeOnFinish?.let {

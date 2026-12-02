@@ -362,6 +362,7 @@ private fun defaultToolbarIcon(actionId: ToolbarActionId): IconSource {
         ToolbarActionId.START_QUEUE -> MyIcons.queueStart
         ToolbarActionId.STOP_QUEUE -> MyIcons.queueStop
         ToolbarActionId.QUEUES -> MyIcons.queue
+        ToolbarActionId.SCHEDULER -> MyIcons.scheduler
         ToolbarActionId.STOP_ALL -> MyIcons.stop
         ToolbarActionId.DELETE -> MyIcons.remove
         ToolbarActionId.SETTINGS -> MyIcons.settings
@@ -377,6 +378,7 @@ private fun toolbarActionTitle(actionId: ToolbarActionId): String {
         ToolbarActionId.START_QUEUE -> myStringResource(Res.string.start_queue)
         ToolbarActionId.STOP_QUEUE -> myStringResource(Res.string.stop_queue)
         ToolbarActionId.QUEUES -> myStringResource(Res.string.queues)
+        ToolbarActionId.SCHEDULER -> myStringResource(Res.string.scheduler)
         ToolbarActionId.STOP_ALL -> myStringResource(Res.string.stop_all)
         ToolbarActionId.DELETE -> myStringResource(Res.string.delete)
         ToolbarActionId.SETTINGS -> myStringResource(Res.string.settings)

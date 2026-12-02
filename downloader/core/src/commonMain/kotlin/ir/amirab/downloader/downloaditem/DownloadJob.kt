@@ -46,6 +46,7 @@ abstract class DownloadJob(
     abstract suspend fun resume()
     abstract suspend fun pause(throwable: Throwable = CancellationException())
     abstract suspend fun saveState()
+    open fun setMaxAllowedRetriesOverride(retries: Int?) {}
     protected fun ensureBooted() {
         require(booted.isDone()) {
             "DownloadJob is not booted! Call boot() before using this object."

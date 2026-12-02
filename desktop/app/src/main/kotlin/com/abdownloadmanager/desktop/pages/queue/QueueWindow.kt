@@ -25,7 +25,7 @@ private fun QueuesWindow(queuesComponent: QueuesComponent) {
         state = state,
         onCloseRequest = queuesComponent.close,
         windowController = rememberWindowController(
-            title = myStringResource(Res.string.queues),
+            title = myStringResource(Res.string.queues_and_scheduler),
         ),
     ) {
         HandleEffects(queuesComponent) {

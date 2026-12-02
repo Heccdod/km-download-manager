@@ -11,6 +11,7 @@ import com.abdownloadmanager.shared.storage.ExtraQueueSettingsStorage
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.ui.configurable.item.BooleanConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.DayOfWeekConfigurable
+import com.abdownloadmanager.shared.ui.configurable.item.EnumConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.IntConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.StringConfigurable
 import com.abdownloadmanager.shared.ui.configurable.item.TimeConfigurable
@@ -21,6 +22,7 @@ import ir.amirab.downloader.monitor.IDownloadItemState
 import ir.amirab.downloader.monitor.IDownloadMonitor
 import ir.amirab.downloader.queue.DownloadQueue
 import ir.amirab.downloader.queue.QueueManager
+import ir.amirab.downloader.queue.ScheduleMode
 import ir.amirab.util.compose.asStringSource
 import ir.amirab.util.compose.asStringSourceWithARgs
 import ir.amirab.util.desktop.poweraction.PowerActionConfig
@@ -30,9 +32,37 @@ import ir.amirab.util.flow.mapTwoWayStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.collections.map
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+
+enum class QueuePowerActionChoice {
+    NONE,
+    SHUTDOWN,
+    HIBERNATE,
+    SLEEP;
+
+    fun toPowerActionType(): PowerActionConfig.Type? = when (this) {
+        NONE -> null
+        SHUTDOWN -> PowerActionConfig.Type.Shutdown
+        HIBERNATE -> PowerActionConfig.Type.Hibernate
+        SLEEP -> PowerActionConfig.Type.Sleep
+    }
+
+    companion object {
+        fun from(type: PowerActionConfig.Type?): QueuePowerActionChoice = when (type) {
+            null -> NONE
+            PowerActionConfig.Type.Shutdown -> SHUTDOWN
+            PowerActionConfig.Type.Hibernate -> HIBERNATE
+            PowerActionConfig.Type.Sleep -> SLEEP
+        }
+    }
+}
 
 class QueueInfoComponent(
     ctx: ComponentContext,
@@ -139,23 +169,41 @@ class QueueInfoComponent(
     }
 
 
+    fun updateOpenFilePathOnFinish(path: String?) {
+        val cleaned = path?.trim().takeIf { !it.isNullOrEmpty() }
+        extraDownloadItemSettingsFlow.update {
+            it.copy(openFilePathOnFinish = cleaned)
+        }
+    }
+
     val configurations: List<ConfigurableGroup> =
         createConfigurableList(downloadQueue, scope)
 
 
+    @OptIn(ExperimentalTime::class)
     private fun createConfigurableList(
         downloadQueue: DownloadQueue, parentScope: CoroutineScope,
     ): List<ConfigurableGroup> {
         val scope = newScopeBasedOn(parentScope)
-        val enabledStartTimeFlow = downloadQueue.queueModel.mapStateFlow() {
+        val enabledStartTimeFlow = downloadQueue.queueModel.mapStateFlow {
             it.scheduledTimes.enabledStartTime
         }
-        val enabledEndTimeFlow = downloadQueue.queueModel.mapStateFlow() {
+        val enabledEndTimeFlow = downloadQueue.queueModel.mapStateFlow {
             it.scheduledTimes.enabledEndTime
         }
         val enabledSchedulerFlow = combineStateFlows(enabledStartTimeFlow, enabledEndTimeFlow) { start, end ->
             start || end
         }
+        val scheduleModeFlow = downloadQueue.queueModel.mapStateFlow {
+            it.scheduledTimes.scheduleMode
+        }
+        val isWeeklyModeFlow = scheduleModeFlow.mapStateFlow { it == ScheduleMode.WEEKLY }
+        val isOnceModeFlow = scheduleModeFlow.mapStateFlow { it == ScheduleMode.ONCE }
+        val retryOverrideEnabledFlow = downloadQueue.queueModel.mapStateFlow { it.maxRetryCount != null }
+        val powerActionEnabledFlow = extraDownloadItemSettingsFlow.mapStateFlow {
+            it.powerActionTypeOnFinish != null
+        }
+
         return listOf(
             ConfigurableGroup(
                 groupTitle = MutableStateFlow(Res.string.general.asStringSource()),
@@ -200,6 +248,49 @@ class QueueInfoComponent(
                         range = 1..32,
                         renderMode = IntConfigurable.RenderMode.TextField,
                     ),
+                    BooleanConfigurable(
+                        title = Res.string.queue_start_on_app_boot.asStringSource(),
+                        description = Res.string.queue_start_on_app_boot_desc.asStringSource(),
+                        backedBy = createMutableStateFlowFromStateFlow(
+                            scope = scope,
+                            flow = downloadQueue.queueModel.mapStateFlow {
+                                it.scheduledTimes.startOnAppBoot
+                            },
+                            updater = { newValue ->
+                                downloadQueue.setScheduledTimes {
+                                    copy(startOnAppBoot = newValue)
+                                }
+                            },
+                        ),
+                        describe = { it.asToggledStringSource() },
+                    ),
+                    BooleanConfigurable(
+                        title = Res.string.queue_enable_retry_override.asStringSource(),
+                        description = Res.string.queue_enable_retry_override_desc.asStringSource(),
+                        backedBy = createMutableStateFlowFromStateFlow(
+                            scope = scope,
+                            flow = retryOverrideEnabledFlow,
+                            updater = { enabled ->
+                                downloadQueue.setMaxRetryCount(if (enabled) 10 else null)
+                            },
+                        ),
+                        describe = { it.asToggledStringSource() },
+                    ),
+                    IntConfigurable(
+                        title = Res.string.settings_download_max_retries_count.asStringSource(),
+                        description = Res.string.queue_retry_count_desc.asStringSource(),
+                        backedBy = createMutableStateFlowFromStateFlow(
+                            scope = scope,
+                            flow = downloadQueue.queueModel.mapStateFlow { it.maxRetryCount ?: 10 },
+                            updater = { retries ->
+                                downloadQueue.setMaxRetryCount(retries)
+                            },
+                        ),
+                        describe = { "$it".asStringSource() },
+                        range = 0..1024,
+                        renderMode = IntConfigurable.RenderMode.TextField,
+                        visible = retryOverrideEnabledFlow,
+                    ),
                 ),
             ),
             ConfigurableGroup(
@@ -222,25 +313,41 @@ class QueueInfoComponent(
                         },
                     ),
                     BooleanConfigurable(
-                        title = Res.string.queue_shutdown_on_completion.asStringSource(),
+                        title = Res.string.queue_exit_app_on_completion.asStringSource(),
+                        description = Res.string.queue_exit_app_on_completion_desc.asStringSource(),
+                        backedBy = extraDownloadItemSettingsFlow.mapTwoWayStateFlow(
+                            map = { it.exitAppOnFinish },
+                            unMap = { copy(exitAppOnFinish = it) },
+                        ),
+                        describe = { it.asToggledStringSource() },
+                    ),
+                    EnumConfigurable(
+                        title = Res.string.queue_power_action_on_completion.asStringSource(),
                         description = Res.string.queue_shutdown_on_completion_description.asStringSource(),
                         backedBy = extraDownloadItemSettingsFlow.mapTwoWayStateFlow(
-                            map = {
-                                it.powerActionTypeOnFinish != null
-                            },
-                            unMap = {
-                                copy(
-                                    powerActionTypeOnFinish = when (it) {
-                                        true -> PowerActionConfig.Type.Shutdown
-                                        false -> null
-                                    },
-                                )
-                            },
+                            map = { QueuePowerActionChoice.from(it.powerActionTypeOnFinish) },
+                            unMap = { copy(powerActionTypeOnFinish = it.toPowerActionType()) },
                         ),
-                        describe = {
-                            it.asToggledStringSource()
+                        possibleValues = QueuePowerActionChoice.entries,
+                        itemTitle = { choice ->
+                            when (choice) {
+                                QueuePowerActionChoice.NONE -> Res.string.power_action_none.asStringSource()
+                                QueuePowerActionChoice.SHUTDOWN -> Res.string.power_action_shutdown.asStringSource()
+                                QueuePowerActionChoice.HIBERNATE -> Res.string.power_action_hibernate.asStringSource()
+                                QueuePowerActionChoice.SLEEP -> Res.string.power_action_sleep.asStringSource()
+                            }
                         },
-                    )
+                    ),
+                    BooleanConfigurable(
+                        title = Res.string.power_action_force.asStringSource(),
+                        description = Res.string.power_action_force_desc.asStringSource(),
+                        backedBy = extraDownloadItemSettingsFlow.mapTwoWayStateFlow(
+                            map = { it.powerActionUseForceOnFinish },
+                            unMap = { copy(powerActionUseForceOnFinish = it) },
+                        ),
+                        visible = powerActionEnabledFlow,
+                        describe = { it.asToggledStringSource() },
+                    ),
                 ),
             ),
             ConfigurableGroup(
@@ -264,6 +371,53 @@ class QueueInfoComponent(
                     ),
                 ),
                 nestedConfigurable = listOf(
+                    EnumConfigurable(
+                        title = Res.string.queue_schedule_mode.asStringSource(),
+                        description = EmptyStringSource,
+                        backedBy = createMutableStateFlowFromStateFlow(
+                            scope = scope,
+                            flow = scheduleModeFlow,
+                            updater = { mode ->
+                                val defaultDate = Clock.System.now()
+                                    .toLocalDateTime(TimeZone.currentSystemDefault())
+                                    .date.toString()
+                                downloadQueue.setScheduledTimes {
+                                    copy(
+                                        scheduleMode = mode,
+                                        oneTimeDate = oneTimeDate ?: defaultDate,
+                                    )
+                                }
+                            }
+                        ),
+                        possibleValues = ScheduleMode.entries,
+                        itemTitle = { mode ->
+                            when (mode) {
+                                ScheduleMode.WEEKLY -> Res.string.queue_schedule_mode_weekly.asStringSource()
+                                ScheduleMode.ONCE -> Res.string.queue_schedule_mode_once.asStringSource()
+                            }
+                        },
+                    ),
+                    StringConfigurable(
+                        title = Res.string.queue_schedule_once_date.asStringSource(),
+                        description = Res.string.queue_schedule_once_date_desc.asStringSource(),
+                        backedBy = createMutableStateFlowFromStateFlow(
+                            scope = scope,
+                            flow = downloadQueue.queueModel.mapStateFlow {
+                                it.scheduledTimes.oneTimeDate ?: Clock.System.now()
+                                    .toLocalDateTime(TimeZone.currentSystemDefault())
+                                    .date.toString()
+                            },
+                            updater = { newDate ->
+                                downloadQueue.setScheduledTimes {
+                                    copy(oneTimeDate = newDate.trim())
+                                }
+                            }
+                        ),
+                        validate = { dateText ->
+                            runCatching { LocalDate.parse(dateText.trim()) }.isSuccess
+                        },
+                        visible = isOnceModeFlow,
+                    ),
                     DayOfWeekConfigurable(
                         Res.string.queue_active_days.asStringSource(),
                         Res.string.queue_active_days_description.asStringSource(),
@@ -282,6 +436,7 @@ class QueueInfoComponent(
                             it.isNotEmpty()
                         },
                         describe = { EmptyStringSource },
+                        visible = isWeeklyModeFlow,
                     ),
                     BooleanConfigurable(
                         Res.string.queue_scheduler_enable_auto_start_time.asStringSource(),

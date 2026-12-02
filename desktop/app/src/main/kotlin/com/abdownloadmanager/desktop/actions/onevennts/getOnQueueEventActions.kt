@@ -1,5 +1,6 @@
 package com.abdownloadmanager.desktop.actions.onevennts
 
+import com.abdownloadmanager.desktop.AppComponent
 import com.abdownloadmanager.desktop.PowerActionManager
 import ir.amirab.util.desktop.poweraction.PowerActionConfig
 import com.abdownloadmanager.desktop.pages.poweractionalert.PowerActionComponent
@@ -7,32 +8,65 @@ import com.abdownloadmanager.desktop.storage.DesktopExtraQueueSettings
 import com.abdownloadmanager.shared.storage.IExtraQueueSettingsStorage
 import com.abdownloadmanager.shared.util.onqueuecompletion.OnQueueCompletionActionProvider
 import com.abdownloadmanager.shared.util.onqueuecompletion.OnQueueEventAction
+import ir.amirab.util.osfileutil.FileUtils
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import kotlin.getValue
+import java.io.File
 
 class DesktopOnQueueEventActionProvider(
     private val desktopExtraQueueSettingsStorage: IExtraQueueSettingsStorage<DesktopExtraQueueSettings>,
 ) : OnQueueCompletionActionProvider, KoinComponent {
-    // TODO: BUG
-    // at the moment if I move this to constructor the DI halts
-    // probably due to Circular Dependency but no exception is thrown
-    // I need to redesign the dependency graph to prevent these sorts of issues!
+    // 延迟注入避免 Koin 图初始化阶段出现循环依赖
     private val powerActionManager: PowerActionManager by inject()
+    private val appComponent: AppComponent by inject()
 
     override suspend fun getOnQueueEventActions(queueId: Long): List<OnQueueEventAction> {
-        return desktopExtraQueueSettingsStorage.getExtraQueueSettings(queueId).let {
+        return desktopExtraQueueSettingsStorage.getExtraQueueSettings(queueId).let { settings ->
             buildList {
-                it.getPowerActionConfigOnFinish()?.let { powerAction ->
+                settings.openFilePathOnFinish
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { path ->
+                        add(OpenFileOnQueueFinish(path))
+                    }
+                val powerAction = settings.getPowerActionConfigOnFinish()
+                if (powerAction != null) {
                     add(
                         PowerActionOnQueueFinishOrTimeEnd(
                             powerActionManager,
                             powerAction,
                         )
                     )
+                } else if (settings.exitAppOnFinish) {
+                    add(ExitAppOnQueueFinish(appComponent))
                 }
             }
         }
+    }
+}
+
+class OpenFileOnQueueFinish(
+    private val filePath: String,
+) : OnQueueEventAction {
+    override suspend fun onQueueCompleted(queueId: Long) {
+        val file = File(filePath)
+        if (file.exists()) {
+            runCatching { FileUtils.openFile(file) }
+        }
+    }
+
+    override suspend fun onQueueEndTimeReached(queueId: Long) = Unit
+}
+
+class ExitAppOnQueueFinish(
+    private val appComponent: AppComponent,
+) : OnQueueEventAction {
+    override suspend fun onQueueCompleted(queueId: Long) {
+        appComponent.exitApp()
+    }
+
+    override suspend fun onQueueEndTimeReached(queueId: Long) {
+        appComponent.exitApp()
     }
 }
 
