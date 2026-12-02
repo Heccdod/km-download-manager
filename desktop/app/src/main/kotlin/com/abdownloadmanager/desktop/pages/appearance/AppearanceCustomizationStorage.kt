@@ -18,9 +18,9 @@ data class AppearanceCustomizationConfig(
     val backgroundMode: BackgroundMode = BackgroundMode.NONE,
     val selectedPresetId: String = BUILTIN_BACKGROUND_PRESETS.first().id,
     val customBackgroundPath: String? = null,
-    val backgroundOpacity: Float = 0.28f,
+    val backgroundOpacity: Float = 0.45f,
     val backgroundBlurRadiusDp: Float = 0f,
-    val backgroundReadabilityOverlay: Float = 0.25f,
+    val backgroundReadabilityOverlay: Float = 0.18f,
     val toolbarColorOverrides: Map<String, String> = emptyMap(),
     val toolbarIconOverrides: Map<String, String> = emptyMap(),
     val toolbarIconTintedActions: Set<String> = emptySet(),
@@ -34,29 +34,29 @@ data class BuiltinBackgroundPreset(
 
 val BUILTIN_BACKGROUND_PRESETS = listOf(
     BuiltinBackgroundPreset(
-        id = "aurora_mist",
-        resourcePath = "backgrounds/preset_aurora_mist.jpg",
-        isDarkFriendly = true,
-    ),
-    BuiltinBackgroundPreset(
-        id = "mint_silk",
-        resourcePath = "backgrounds/preset_mint_silk.jpg",
+        id = "china_ink",
+        resourcePath = "backgrounds/preset_china_ink.jpg",
         isDarkFriendly = false,
     ),
     BuiltinBackgroundPreset(
-        id = "twilight_wave",
-        resourcePath = "backgrounds/preset_twilight_wave.jpg",
+        id = "moonlit_night",
+        resourcePath = "backgrounds/preset_moonlit_night.jpg",
         isDarkFriendly = true,
     ),
     BuiltinBackgroundPreset(
-        id = "paper_pastel",
-        resourcePath = "backgrounds/preset_paper_pastel.jpg",
+        id = "mid_autumn_moon",
+        resourcePath = "backgrounds/preset_mid_autumn_moon.jpg",
         isDarkFriendly = false,
     ),
     BuiltinBackgroundPreset(
-        id = "starlight_grid",
-        resourcePath = "backgrounds/preset_starlight_grid.jpg",
-        isDarkFriendly = true,
+        id = "verdant_breeze",
+        resourcePath = "backgrounds/preset_verdant_breeze.jpg",
+        isDarkFriendly = false,
+    ),
+    BuiltinBackgroundPreset(
+        id = "crimson_lantern",
+        resourcePath = "backgrounds/preset_crimson_lantern.jpg",
+        isDarkFriendly = false,
     ),
 )
 

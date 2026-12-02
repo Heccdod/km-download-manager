@@ -14,7 +14,26 @@ plugins {
     id(Plugins.changeLog)
 }
 
-val defaultSemVersion = "1.0.0"
+fun resolveNextDevSemVersion(fallback: String = "1.0.0"): String {
+    return runCatching {
+        val process = ProcessBuilder("git", "tag", "--list", "v*", "--sort=-v:refname")
+            .directory(rootProject.projectDir)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        if (process.waitFor() != 0) return fallback
+        val latestTag = output.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            ?.removePrefix("v")
+            ?: return fallback
+        val parsed = latestTag.toVersionOrNull() ?: return fallback
+        "${parsed.major}.${parsed.minor + 1}.0"
+    }.getOrDefault(fallback)
+}
+
+val overrideAppVersion = providers.gradleProperty("appVersion").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val defaultSemVersion = resolveNextDevSemVersion("1.0.0")
 val fallBackVersion = "$defaultSemVersion-untagged"
 
 gitVersion {
@@ -30,7 +49,7 @@ gitVersion {
         }
     }
 }
-version = (gitVersion.getVersion() ?: fallBackVersion).toVersion()
+version = (overrideAppVersion ?: gitVersion.getVersion() ?: fallBackVersion).toVersion()
 logger.lifecycle("version: $version")
 
 tasks.dependencyUpdates {

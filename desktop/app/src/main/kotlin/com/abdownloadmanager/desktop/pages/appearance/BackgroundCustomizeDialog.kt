@@ -210,27 +210,32 @@ fun BackgroundCustomizeDialog(
                     }
                 }
 
-                // 5 款内置微装饰背景预设
+                // 5 款内置艺术背景预设（3 + 2 两行精致大图预览）
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = myStringResource(Res.string.background_custom_presets_title),
                         fontSize = myTextSizes.base,
                         fontWeight = FontWeight.Medium,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BUILTIN_BACKGROUND_PRESETS.forEach { preset ->
-                            val selected = cfg.backgroundMode == BackgroundMode.PRESET && cfg.selectedPresetId == preset.id
-                            val label = presetDisplayName(preset.id)
-                            PresetThumbnailCard(
-                                label = label,
-                                bitmap = presetThumbnails[preset.id],
-                                selected = selected,
-                                onClick = { appearanceManager.selectPresetBackground(preset.id) },
-                                modifier = Modifier.weight(1f),
-                            )
+                    BUILTIN_BACKGROUND_PRESETS.chunked(3).forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowPresets.forEach { preset ->
+                                val selected = cfg.backgroundMode == BackgroundMode.PRESET && cfg.selectedPresetId == preset.id
+                                val label = presetDisplayName(preset.id)
+                                PresetThumbnailCard(
+                                    label = label,
+                                    bitmap = presetThumbnails[preset.id],
+                                    selected = selected,
+                                    onClick = { appearanceManager.selectPresetBackground(preset.id) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(3 - rowPresets.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -359,11 +364,11 @@ private fun SliderParameterRow(
 @Composable
 private fun presetDisplayName(presetId: String): String {
     return when (presetId) {
-        "aurora_mist" -> myStringResource(Res.string.background_preset_aurora_mist)
-        "mint_silk" -> myStringResource(Res.string.background_preset_mint_silk)
-        "twilight_wave" -> myStringResource(Res.string.background_preset_twilight_wave)
-        "paper_pastel" -> myStringResource(Res.string.background_preset_paper_pastel)
-        "starlight_grid" -> myStringResource(Res.string.background_preset_starlight_grid)
+        "china_ink" -> myStringResource(Res.string.background_preset_china_ink)
+        "moonlit_night" -> myStringResource(Res.string.background_preset_moonlit_night)
+        "mid_autumn_moon" -> myStringResource(Res.string.background_preset_mid_autumn_moon)
+        "verdant_breeze" -> myStringResource(Res.string.background_preset_verdant_breeze)
+        "crimson_lantern" -> myStringResource(Res.string.background_preset_crimson_lantern)
         else -> presetId
     }
 }
