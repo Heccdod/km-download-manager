@@ -26,13 +26,23 @@ class HLSLinkChecker(
         it?.let(DownloadSize::Duration)
     }
     override fun infoUpdated(responseInfo: HLSResponseInfo?) {
-        _suggestedName.value = responseInfo?.name ?: HttpUrlUtils.extractNameFromLink(credentials.value.link)
+        val rawName = responseInfo?.name ?: HttpUrlUtils.extractNameFromLink(credentials.value.link)
             ?.let(FilenameFixer::fix)
+        _suggestedName.value = if (rawName != null && responseInfo != null) {
+            val ext = responseInfo.suggestedExtension
+            when {
+                rawName.endsWith(".m3u8", ignoreCase = true) -> rawName.dropLast(5) + ".$ext"
+                rawName.endsWith(".m3u", ignoreCase = true) -> rawName.dropLast(4) + ".$ext"
+                !rawName.contains(".") -> "$rawName.$ext"
+                else -> rawName
+            }
+        } else {
+            rawName
+        }
         _duration.value = responseInfo?.duration
     }
 
     override suspend fun actualCheck(credentials: HLSDownloadCredentials): HLSResponseInfo {
-        return client.connect(credentials, null, null)
-            .use { HLSResponseInfo.fromConnection(it) }
+        return HLSResponseInfo.fetchResolvedPlaylist(client, credentials)
     }
 }

@@ -5,12 +5,14 @@ import ir.amirab.downloader.connection.HttpDownloaderClient
 import ir.amirab.downloader.connection.response.HttpResponseInfo
 import ir.amirab.downloader.destination.DestWriter
 import ir.amirab.downloader.downloaditem.http.HttpDownloadCredentials
+import ir.amirab.downloader.downloaditem.http.IHttpBasedDownloadCredentials
 import ir.amirab.downloader.part.MediaSegment
 import ir.amirab.downloader.part.PartDownloader
 import ir.amirab.util.HttpUrlUtils
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import ir.amirab.downloader.utils.speedlimiter.SpeedLimiter
+import okio.buffer
 import kotlin.coroutines.cancellation.CancellationException
 
 class HLSPartDownloader(
@@ -19,6 +21,8 @@ class HLSPartDownloader(
     private val baseURL: String,
     private val client: HttpDownloaderClient,
     private val speedLimiters: List<SpeedLimiter>,
+    private val parentCredentials: IHttpBasedDownloadCredentials? = null,
+    private val fetchAes128Key: (suspend (String) -> ByteArray)? = null,
 ) : PartDownloader<
         MediaSegment
         >(
@@ -37,8 +41,21 @@ class HLSPartDownloader(
         requireNotNull(fullLink) {
             "link is incorrect! ${part.link}"
         }
+        val segmentCreds = HttpDownloadCredentials(
+            link = fullLink.toString(),
+            headers = parentCredentials?.headers,
+            username = parentCredentials?.username,
+            password = parentCredentials?.password,
+            downloadPage = parentCredentials?.downloadPage,
+            userAgent = parentCredentials?.userAgent,
+        )
+        val keyBytes = part.keyUri?.let { keyUri ->
+            val fetcher = fetchAes128Key
+                ?: error("AES-128 key fetcher is missing for encrypted segment")
+            fetcher(keyUri)
+        }
         val connect = client.connect(
-            HttpDownloadCredentials(fullLink.toString()),
+            segmentCreds,
             null, null,
         )
         if (stop || !currentCoroutineContext().isActive) {
@@ -50,14 +67,18 @@ class HLSPartDownloader(
             throw CancellationException()
         }
         part.length = connect.responseInfo.contentLength
-        return connect.let {
-            it.copy(
-                source = speedLimiters.fold(it.source) { acc, thr ->
-                    thr.source(acc)
-                }
-            )
+        val decryptedSource = if (keyBytes != null) {
+            val ivBytes = computeHlsIv(part.keyIvHex, part.segmentIndex)
+            wrapAes128CbcSource(connect.source.buffer(), keyBytes, ivBytes)
+        } else {
+            connect.source
         }
-
+        val throttledSource = speedLimiters.fold(decryptedSource) { acc, thr ->
+            thr.source(acc)
+        }
+        return connect.copy(
+            source = throttledSource,
+        )
     }
 
     override fun onCanceled(e: Throwable) {

@@ -12,6 +12,8 @@ data class MediaSegment(
     var duration: Double,
     override var isCompleted: Boolean = false,
     var length: Long? = null,
+    val keyUri: String? = null,
+    val keyIvHex: String? = null,
     @Transient
     override var current: Long = 0,
 ) : DownloadPart {

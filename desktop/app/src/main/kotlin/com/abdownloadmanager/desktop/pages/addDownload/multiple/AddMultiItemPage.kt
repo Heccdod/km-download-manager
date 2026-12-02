@@ -1,6 +1,8 @@
 package com.abdownloadmanager.desktop.pages.addDownload.multiple
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.onClick
 import androidx.compose.runtime.Composable
@@ -8,12 +10,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.abdownloadmanager.desktop.pages.addDownload.shared.*
 import com.abdownloadmanager.desktop.pages.home.sections.SearchBox
 import com.abdownloadmanager.resources.Res
 import com.abdownloadmanager.shared.downloaderinui.DownloadSize
 import com.abdownloadmanager.shared.downloaderinui.rememberString
+import com.abdownloadmanager.shared.pages.adddownload.multiple.MultiDownloadCategoryFilter
 import com.abdownloadmanager.shared.pages.adddownload.shared.LastUsedLocationsProp
 import com.abdownloadmanager.shared.pages.adddownload.shared.RememberFolderProp
 import com.abdownloadmanager.shared.ui.widget.*
@@ -22,6 +27,7 @@ import com.abdownloadmanager.shared.util.div
 import com.abdownloadmanager.shared.util.ui.WithContentAlpha
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
 import com.abdownloadmanager.shared.util.ui.myColors
+import com.abdownloadmanager.shared.util.ui.theme.myShapes
 import com.abdownloadmanager.shared.util.ui.theme.myTextSizes
 import com.abdownloadmanager.shared.util.ui.widget.MyIcon
 import ir.amirab.util.compose.asStringSource
@@ -45,6 +51,8 @@ fun AddMultiItemPage(
                     fontSize = myTextSizes.base
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            MultiCategoryFilterChipsRow(addMultiDownloadComponent)
             Spacer(Modifier.height(8.dp))
             AddMultiDownloadTable(
                 Modifier.weight(1f),
@@ -345,4 +353,47 @@ private fun RowScope.SaveOption(
             }
         }
     )
+}
+
+@Composable
+private fun MultiCategoryFilterChipsRow(
+    component: DesktopAddMultiDownloadComponent,
+) {
+    val activeFilter by component.categoryFilter.collectAsState()
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MultiDownloadCategoryFilter.entries.forEach { filter ->
+            val selected = activeFilter == filter
+            val labelRes = when (filter) {
+                MultiDownloadCategoryFilter.ALL -> Res.string.multi_filter_all
+                MultiDownloadCategoryFilter.VIDEO -> Res.string.multi_filter_video
+                MultiDownloadCategoryFilter.AUDIO -> Res.string.multi_filter_audio
+                MultiDownloadCategoryFilter.IMAGE -> Res.string.multi_filter_image
+                MultiDownloadCategoryFilter.DOCUMENT -> Res.string.multi_filter_document
+                MultiDownloadCategoryFilter.ARCHIVE -> Res.string.multi_filter_archive
+                MultiDownloadCategoryFilter.PROGRAM -> Res.string.multi_filter_program
+            }
+            Box(
+                Modifier
+                    .clip(myShapes.defaultRounded)
+                    .background(if (selected) myColors.primary / 0.2f else myColors.surface / 0.7f)
+                    .border(
+                        1.dp,
+                        if (selected) myColors.primary else myColors.onBackground / 0.1f,
+                        myShapes.defaultRounded,
+                    )
+                    .clickable { component.setCategoryFilter(filter) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = myStringResource(labelRes),
+                    fontSize = myTextSizes.xs,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+        }
+    }
 }

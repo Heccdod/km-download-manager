@@ -33,6 +33,7 @@ import ir.amirab.SelectionUtil
 import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.downloaditem.EmptyContext
 import ir.amirab.downloader.queue.QueueManager
+import ir.amirab.downloader.utils.FileNameUtil
 import ir.amirab.downloader.utils.OnDuplicateStrategy
 import ir.amirab.util.compose.StringSource
 import ir.amirab.util.ifThen
@@ -51,6 +52,44 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+enum class MultiDownloadCategoryFilter {
+    ALL,
+    VIDEO,
+    AUDIO,
+    IMAGE,
+    DOCUMENT,
+    ARCHIVE,
+    PROGRAM;
+
+    fun matches(name: String, link: String): Boolean {
+        if (this == ALL) return true
+        val ext = (FileNameUtil.getExtensionOrNull(name)
+            ?: FileNameUtil.getExtensionOrNull(link.substringBefore('?').substringBefore('#')))
+            ?.lowercase()
+            ?: return false
+        return when (this) {
+            ALL -> true
+            VIDEO -> ext in VIDEO_EXTS
+            AUDIO -> ext in AUDIO_EXTS
+            IMAGE -> ext in IMAGE_EXTS
+            DOCUMENT -> ext in DOCUMENT_EXTS
+            ARCHIVE -> ext in ARCHIVE_EXTS
+            PROGRAM -> ext in PROGRAM_EXTS
+        }
+    }
+
+    companion object {
+        private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "m4v", "ts", "m3u8", "mpd", "mpg", "mpeg")
+        private val AUDIO_EXTS = setOf("mp3", "m4a", "flac", "wav", "aac", "ogg", "wma", "opus", "ape")
+        private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "ico", "avif")
+        private val DOCUMENT_EXTS = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "epub")
+        private val ARCHIVE_EXTS = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "zst")
+        private val PROGRAM_EXTS = setOf("exe", "msi", "apk", "dmg", "deb", "rpm", "appimage", "bat", "sh")
+    }
+}
 
 abstract class BaseAddMultiDownloadComponent(
     ctx: ComponentContext,
@@ -177,6 +216,8 @@ abstract class BaseAddMultiDownloadComponent(
     var totalList: List<TANewDownloadInputs> by mutableStateOf(emptyList())
 
     private val checkList = MutableSharedFlow<TANewDownloadInputs>()
+    private val refreshSemaphore = Semaphore(permits = 6)
+
     private fun enqueueCheck(links: List<TANewDownloadInputs>) {
         scope.launch {
             for (i in links) {
@@ -186,8 +227,12 @@ abstract class BaseAddMultiDownloadComponent(
     }
 
     init {
-        checkList.onEach {
-            it.newDownloadUiChecker.refresh()
+        checkList.onEach { item ->
+            scope.launch {
+                refreshSemaphore.withPermit {
+                    item.newDownloadUiChecker.refresh()
+                }
+            }
         }
             .launchIn(scope)
     }
@@ -410,16 +455,27 @@ abstract class BaseAddMultiDownloadComponent(
             }
         }
 
+    val categoryFilter = MutableStateFlow(MultiDownloadCategoryFilter.ALL)
+
+    fun setCategoryFilter(filter: MultiDownloadCategoryFilter) {
+        categoryFilter.value = filter
+    }
+
     val filteredList = combine(
         listStateFlow,
         filterText,
-    ) { list, filterText ->
-        val filterText = filterText.trim()
-        list.ifThen(filterText.isNotBlank()) {
-            filter {
-                wildcardMatch(filterText, it.name)
+        categoryFilter,
+    ) { list, filterText, catFilter ->
+        val trimmed = filterText.trim()
+        list
+            .ifThen(catFilter != MultiDownloadCategoryFilter.ALL) {
+                filter { catFilter.matches(it.name, it.link) }
             }
-        }
+            .ifThen(trimmed.isNotBlank()) {
+                filter {
+                    wildcardMatch(trimmed, it.name) || wildcardMatch(trimmed, it.link)
+                }
+            }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val selectedTotalSize = combine(

@@ -1,5 +1,6 @@
 package ir.amirab.downloader.downloaditem.hls
 
+import io.lindstrom.m3u8.model.KeyMethod
 import io.lindstrom.m3u8.model.MediaPlaylist
 import ir.amirab.downloader.DownloadManager
 import ir.amirab.downloader.connection.HttpDownloaderClient
@@ -10,11 +11,13 @@ import ir.amirab.downloader.downloaditem.DownloadJobExtraConfig
 import ir.amirab.downloader.downloaditem.DownloadJobStatus
 import ir.amirab.downloader.downloaditem.DownloadStatus
 import ir.amirab.downloader.downloaditem.IDownloadItem
+import ir.amirab.downloader.downloaditem.http.HttpDownloadCredentials
 import ir.amirab.downloader.exception.DownloadValidationException
 import ir.amirab.downloader.exception.TooManyErrorException
 import ir.amirab.downloader.part.*
 import ir.amirab.downloader.utils.*
 import ir.amirab.downloader.utils.speedlimiter.SpeedLimiter
+import ir.amirab.util.HttpUrlUtils
 import ir.amirab.util.tryLocked
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.launchIn
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okio.buffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -465,6 +469,37 @@ class HLSDownloadJob(
 
     private val speedLimiter = SpeedLimiter()
 
+    @Volatile
+    private var resolvedPlaylistUrl: String? = null
+    private val keyCache = ConcurrentHashMap<String, ByteArray>()
+    private val keyFetchMutex = Mutex()
+
+    private suspend fun fetchAes128Key(keyUrl: String): ByteArray {
+        keyCache[keyUrl]?.let { return it }
+        return keyFetchMutex.withLock {
+            keyCache[keyUrl]?.let { return it }
+            val creds = HttpDownloadCredentials(
+                link = keyUrl,
+                headers = downloadItem.headers,
+                username = downloadItem.username,
+                password = downloadItem.password,
+                downloadPage = downloadItem.downloadPage,
+                userAgent = downloadItem.userAgent,
+            )
+            val bytes = client.connect(creds, null, null).use { conn ->
+                if (!conn.responseInfo.isSuccessFul) {
+                    error("Failed to fetch AES-128 key from $keyUrl")
+                }
+                conn.source.buffer().use { it.readByteArray() }
+            }
+            require(bytes.size == 16) {
+                "Invalid AES-128 key length (${bytes.size} bytes) from $keyUrl"
+            }
+            keyCache[keyUrl] = bytes
+            bytes
+        }
+    }
+
     private val partDownloaderList = ConcurrentHashMap<Long, HLSPartDownloader>()
     private val listenerJobs: MutableMap<Long, Job> = ConcurrentHashMap<Long, Job>()
     private fun getPartDownloaderList(): List<HLSPartDownloader> {
@@ -477,7 +512,7 @@ class HLSDownloadJob(
         synchronized(partDownloaderList) {
             return partDownloaderList.getOrPut(part.getID()) {
                 HLSPartDownloader(
-                    baseURL = downloadItem.link,
+                    baseURL = resolvedPlaylistUrl ?: downloadItem.link,
                     part = part,
                     getDestWriter = {
                         destination.getWriterFor(part)
@@ -487,6 +522,8 @@ class HLSDownloadJob(
                         downloadManager.speedLimiter,
                         speedLimiter,
                     ),
+                    parentCredentials = downloadItem,
+                    fetchAes128Key = ::fetchAes128Key,
                 ).also { partDownloader: HLSPartDownloader ->
                     partDownloader.onTooManyErrors = {
                         onPartHaveToManyError(it)
@@ -529,16 +566,48 @@ class HLSDownloadJob(
     // we should compare those and update them
     // we reset the whole if we found different duration
     fun updateParts(
-        playlist: MediaPlaylist
+        playlist: MediaPlaylist,
+        playlistBaseUrl: String = resolvedPlaylistUrl ?: downloadItem.link,
     ) {
-        val newParts = playlist.mediaSegments()
-            .mapIndexed { index, segment ->
-                MediaSegment(
-                    segmentIndex = playlist.mediaSequence() + index,
-                    link = segment.uri(),
-                    duration = segment.duration()
-                )
+        val baseParsed = HttpUrlUtils.createURL(playlistBaseUrl)
+        val segments = playlist.mediaSegments()
+        val firstInitMap = segments.firstOrNull()?.segmentMap()?.orElse(null)
+        val hasInitMap = firstInitMap != null
+        val indexOffset = if (hasInitMap) 1L else 0L
+
+        val mediaSegments = segments.mapIndexed { index, segment ->
+            val rawSeq = playlist.mediaSequence() + index
+            val activeKey = segment.segmentKeys().lastOrNull { it.method() != KeyMethod.NONE }
+                ?.takeIf { it.method() == KeyMethod.AES_128 && it.uri().isPresent }
+            val resolvedKeyUri = activeKey?.uri()?.orElse(null)?.let { uriStr ->
+                baseParsed.resolve(uriStr)?.toString() ?: uriStr
             }
+            val ivHex = if (resolvedKeyUri != null) {
+                activeKey.iv().orElse(null)
+                    ?: ("0x" + rawSeq.toString(16).padStart(32, '0'))
+            } else {
+                null
+            }
+            MediaSegment(
+                segmentIndex = rawSeq + indexOffset,
+                link = segment.uri(),
+                duration = segment.duration(),
+                keyUri = resolvedKeyUri,
+                keyIvHex = ivHex,
+            )
+        }
+
+        val newParts = if (firstInitMap != null) {
+            val initLink = baseParsed.resolve(firstInitMap.uri())?.toString() ?: firstInitMap.uri()
+            val initSeg = MediaSegment(
+                segmentIndex = playlist.mediaSequence(),
+                link = initLink,
+                duration = 0.0,
+            )
+            listOf(initSeg) + mediaSegments
+        } else {
+            mediaSegments
+        }
         val currentParts = parts
         downloadItem.duration = newParts.sumOf { it.duration }
         if (currentParts.isEmpty()) {
@@ -568,13 +637,11 @@ class HLSDownloadJob(
     }
 
     private suspend fun initialParts(): HLSResponseInfo {
-        val response = client.connect(
-            downloadItem, null, null
-        ).use {
-            HLSResponseInfo.fromConnection(it)
-        }
+        val response = HLSResponseInfo.fetchResolvedPlaylist(client, downloadItem)
+        resolvedPlaylistUrl = response.resolvedPlaylistUrl
         updateParts(
-            response.hlsManifest
+            playlist = response.hlsManifest,
+            playlistBaseUrl = response.resolvedPlaylistUrl,
         )
         return response
     }
