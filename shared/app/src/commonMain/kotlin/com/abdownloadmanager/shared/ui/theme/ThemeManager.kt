@@ -60,6 +60,7 @@ data class CustomThemeEntry(
     val onWarning: String,
     val info: String,
     val onInfo: String,
+    val backgroundPresetId: String? = null,
 ) {
     fun toMyColors(): MyColors? {
         val primaryColor = parseHexColorOrNull(primary) ?: return null
@@ -103,6 +104,7 @@ data class CustomThemeEntry(
             info = infoColor,
             onInfo = onInfoColor,
             isLight = isLight,
+            backgroundPresetId = backgroundPresetId,
         )
     }
 
@@ -130,6 +132,7 @@ data class CustomThemeEntry(
                 onWarning = colors.onWarning.toHexRgb(),
                 info = colors.info.toHexRgb(),
                 onInfo = colors.onInfo.toHexRgb(),
+                backgroundPresetId = colors.backgroundPresetId,
             )
         }
     }
@@ -431,9 +434,27 @@ data class ThemeInfo(
 )
 
 private fun MyColors.toThemeInfo(): ThemeInfo {
+    val localizedName = when {
+        id == DefaultThemes.chinaInk.id && name == DefaultThemes.chinaInk.name ->
+            Res.string.background_preset_china_ink.asStringSource()
+
+        id == DefaultThemes.moonlitNight.id && name == DefaultThemes.moonlitNight.name ->
+            Res.string.background_preset_moonlit_night.asStringSource()
+
+        id == DefaultThemes.midAutumnMoon.id && name == DefaultThemes.midAutumnMoon.name ->
+            Res.string.background_preset_mid_autumn_moon.asStringSource()
+
+        id == DefaultThemes.verdantBreeze.id && name == DefaultThemes.verdantBreeze.name ->
+            Res.string.background_preset_verdant_breeze.asStringSource()
+
+        id == DefaultThemes.crimsonLantern.id && name == DefaultThemes.crimsonLantern.name ->
+            Res.string.background_preset_crimson_lantern.asStringSource()
+
+        else -> name.asStringSource()
+    }
     return ThemeInfo(
         id = id,
-        name = name.asStringSource(),
-        color = surface,
+        name = localizedName,
+        color = if (backgroundPresetId != null) primary else surface,
     )
 }

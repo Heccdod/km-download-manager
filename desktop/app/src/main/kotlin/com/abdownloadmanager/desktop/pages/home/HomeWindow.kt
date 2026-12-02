@@ -18,7 +18,6 @@ import androidx.compose.ui.window.v2.WindowPositionProvider
 import androidx.compose.ui.window.v2.WindowSizeProvider
 import androidx.compose.ui.window.v2.rememberWindowState
 import com.abdownloadmanager.desktop.AppComponent
-import com.abdownloadmanager.desktop.pages.appearance.BackgroundMode
 import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.desktop.window.custom.CustomWindow
 import com.abdownloadmanager.desktop.window.custom.isMinimizedOrNull
@@ -74,8 +73,7 @@ private fun HomeWindow(
         AppInfo.displayName,
         windowIcon.rememberPainter(),
     )
-    val appearanceConfig by homeComponent.appearanceManager.config.collectAsState()
-    val backgroundBitmap by homeComponent.appearanceManager.currentBackgroundBitmap.collectAsState()
+    val effectiveBackground by homeComponent.appearanceManager.effectiveBackgroundState.collectAsState()
 
     CompositionLocalProvider(
         LocalShortCutManager provides homeComponent.shortcutManager
@@ -89,24 +87,24 @@ private fun HomeWindow(
             },
             minSize = DpSize(400.dp, 400.dp),
             backgroundLayer = {
-                val bmp = backgroundBitmap
-                if (appearanceConfig.backgroundMode != BackgroundMode.NONE && bmp != null) {
+                val bmp = effectiveBackground.bitmap
+                if (bmp != null) {
                     Image(
                         bitmap = bmp,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .ifThen(appearanceConfig.backgroundBlurRadiusDp > 0f) {
-                                blur(appearanceConfig.backgroundBlurRadiusDp.dp)
+                            .ifThen(effectiveBackground.blurRadiusDp > 0f) {
+                                blur(effectiveBackground.blurRadiusDp.dp)
                             }
-                            .alpha(appearanceConfig.backgroundOpacity),
+                            .alpha(effectiveBackground.opacity),
                     )
-                    if (appearanceConfig.backgroundReadabilityOverlay > 0f) {
+                    if (effectiveBackground.readabilityOverlay > 0f) {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .background(myColors.background / appearanceConfig.backgroundReadabilityOverlay)
+                                .background(myColors.background / effectiveBackground.readabilityOverlay)
                         )
                     }
                 }

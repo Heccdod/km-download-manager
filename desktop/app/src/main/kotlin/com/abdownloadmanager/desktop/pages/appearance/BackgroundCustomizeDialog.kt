@@ -60,7 +60,7 @@ fun BackgroundCustomizeDialog(
 ) {
     if (!visible) return
     val cfg by appearanceManager.config.collectAsState()
-    val currentBitmap by appearanceManager.currentBackgroundBitmap.collectAsState()
+    val effective by appearanceManager.effectiveBackgroundState.collectAsState()
     val presetThumbnails by appearanceManager.presetThumbnails.collectAsState()
 
     val imagePicker = rememberMyFilePickerLauncher(
@@ -121,24 +121,24 @@ fun BackgroundCustomizeDialog(
                         .background(myColors.background)
                         .border(1.dp, myColors.onBackground / 0.14f, shape),
                 ) {
-                    val bmp = currentBitmap
-                    if (cfg.backgroundMode != BackgroundMode.NONE && bmp != null) {
+                    val bmp = effective.bitmap
+                    if (bmp != null) {
                         Image(
                             bitmap = bmp,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .ifThen(cfg.backgroundBlurRadiusDp > 0f) {
-                                    blur(cfg.backgroundBlurRadiusDp.dp)
+                                .ifThen(effective.blurRadiusDp > 0f) {
+                                    blur(effective.blurRadiusDp.dp)
                                 }
-                                .alpha(cfg.backgroundOpacity),
+                                .alpha(effective.opacity),
                         )
-                        if (cfg.backgroundReadabilityOverlay > 0f) {
+                        if (effective.readabilityOverlay > 0f) {
                             Box(
                                 Modifier
                                     .fillMaxSize()
-                                    .background(myColors.background / cfg.backgroundReadabilityOverlay)
+                                    .background(myColors.background / effective.readabilityOverlay)
                             )
                         }
                     }
@@ -166,7 +166,7 @@ fun BackgroundCustomizeDialog(
                                 fontSize = myTextSizes.sm,
                             )
                             Text(
-                                text = "${(cfg.backgroundOpacity * 100).roundToInt()}%",
+                                text = "${(effective.opacity * 100).roundToInt()}%",
                                 color = myColors.primary,
                                 fontSize = myTextSizes.sm,
                                 fontWeight = FontWeight.Bold,
@@ -175,12 +175,23 @@ fun BackgroundCustomizeDialog(
                     }
                 }
 
-                // 快捷来源操作：关闭背景 / 导入本地图片
+                // 快捷来源操作：跟随主题 / 关闭背景 / 导入本地图片
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    ActionButton(
+                        text = myStringResource(Res.string.background_custom_follow_theme),
+                        onClick = { appearanceManager.followThemeBackground() },
+                        borderColor = Brush.linearGradient(
+                            listOf(
+                                if (cfg.backgroundMode == BackgroundMode.FOLLOW_THEME) myColors.primary else myColors.onBackground / 10,
+                                if (cfg.backgroundMode == BackgroundMode.FOLLOW_THEME) myColors.primary else myColors.onBackground / 10,
+                            )
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                    )
                     ActionButton(
                         text = myStringResource(Res.string.background_custom_none),
                         onClick = { appearanceManager.disableBackground() },
@@ -252,22 +263,22 @@ fun BackgroundCustomizeDialog(
                 ) {
                     SliderParameterRow(
                         label = myStringResource(Res.string.background_custom_opacity),
-                        valueText = "${(cfg.backgroundOpacity * 100).roundToInt()}%",
-                        value = cfg.backgroundOpacity,
+                        valueText = "${(effective.opacity * 100).roundToInt()}%",
+                        value = effective.opacity,
                         valueRange = 0f..1f,
                         onChange = { appearanceManager.updateBackgroundAppearance(opacity = it) },
                     )
                     SliderParameterRow(
                         label = myStringResource(Res.string.background_custom_blur),
-                        valueText = "${cfg.backgroundBlurRadiusDp.roundToInt()} dp",
-                        value = cfg.backgroundBlurRadiusDp,
+                        valueText = "${effective.blurRadiusDp.roundToInt()} dp",
+                        value = effective.blurRadiusDp,
                         valueRange = 0f..24f,
                         onChange = { appearanceManager.updateBackgroundAppearance(blurRadiusDp = it) },
                     )
                     SliderParameterRow(
                         label = myStringResource(Res.string.background_custom_overlay),
-                        valueText = "${(cfg.backgroundReadabilityOverlay * 100).roundToInt()}%",
-                        value = cfg.backgroundReadabilityOverlay,
+                        valueText = "${(effective.readabilityOverlay * 100).roundToInt()}%",
+                        value = effective.readabilityOverlay,
                         valueRange = 0f..0.85f,
                         onChange = { appearanceManager.updateBackgroundAppearance(readabilityOverlay = it) },
                     )

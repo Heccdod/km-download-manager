@@ -53,17 +53,33 @@ class AppearanceAndThemeCustomizationTest {
             val manager1 = ThemeManager(scope1, storage1, FakeSystemThemeDetector(), persistence)
             manager1.boot()
 
-            // 1. 新增自定义主题并持久化
+            // 1. 新增自定义主题并持久化（含关联背景 Preset ID）
             val customBase = DefaultThemes.dark.copy(
                 id = "",
                 name = "Emerald Neon",
                 primary = Color(0xFF00E676),
+                backgroundPresetId = "moonlit_night",
             )
             val created = manager1.saveTheme(customBase, selectAfterSave = true)
             assertTrue(created.id.startsWith("custom_theme_"))
             assertEquals("Emerald Neon", created.name)
             assertEquals(Color(0xFF00E676), manager1.currentThemeColor.value.primary)
+            assertEquals("moonlit_night", manager1.currentThemeColor.value.backgroundPresetId)
             assertFalse(manager1.isBuiltInTheme(created.id))
+
+            // 校验 5 套内置 LX Music 风格一体化艺术主题
+            val builtInArtThemeIds = listOf(
+                "china_ink",
+                "moonlit_night",
+                "mid_autumn_moon",
+                "verdant_breeze",
+                "crimson_lantern",
+            )
+            builtInArtThemeIds.forEach { artId ->
+                val found = manager1.getThemeById(artId)
+                assertNotNull(found, "Missing built-in art theme: $artId")
+                assertEquals(artId, found.backgroundPresetId)
+            }
 
             // 2. 编辑已有内置主题应即时刷新 currentThemeColor（id 不变）
             val editedBuiltIn = DefaultThemes.light.copy(primary = Color(0xFFFF5722))

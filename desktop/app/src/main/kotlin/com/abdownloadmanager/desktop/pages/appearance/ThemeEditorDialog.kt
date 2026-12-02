@@ -223,6 +223,12 @@ fun ThemeEditorDialog(
             // 实时主题效果预览卡片
             ThemeLivePreviewCard(draft)
 
+            // 关联内置艺术背景
+            ThemeBackdropSelectorRow(
+                selectedPresetId = draft.backgroundPresetId,
+                onSelect = { presetId -> draft = draft.copy(backgroundPresetId = presetId) },
+            )
+
             // 调色板槽位列表
             Box(
                 modifier = Modifier
@@ -372,6 +378,59 @@ private fun ThemeLivePreviewCard(draft: com.abdownloadmanager.shared.util.ui.MyC
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PreviewPill(myStringResource(Res.string.theme_color_primary), draft.primary, draft.onPrimary)
                 PreviewPill(myStringResource(Res.string.theme_color_secondary), draft.secondary, draft.onSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeBackdropSelectorRow(
+    selectedPresetId: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val shape = myShapes.defaultRounded
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        WithContentAlpha(0.75f) {
+            Text(myStringResource(Res.string.theme_editor_backdrop_label), fontSize = myTextSizes.sm)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val options = listOf<Pair<String?, String>>(
+                null to myStringResource(Res.string.theme_editor_backdrop_none),
+                "china_ink" to myStringResource(Res.string.background_preset_china_ink),
+                "moonlit_night" to myStringResource(Res.string.background_preset_moonlit_night),
+                "mid_autumn_moon" to myStringResource(Res.string.background_preset_mid_autumn_moon),
+                "verdant_breeze" to myStringResource(Res.string.background_preset_verdant_breeze),
+                "crimson_lantern" to myStringResource(Res.string.background_preset_crimson_lantern),
+            )
+            options.forEach { (presetId, label) ->
+                val isSelected = selectedPresetId == presetId
+                Box(
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (isSelected) myColors.primary / 0.16f else myColors.surface / 0.7f)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) myColors.primary else myColors.onBackground / 0.12f,
+                            shape = shape,
+                        )
+                        .clickable { onSelect(presetId) }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = myTextSizes.xs,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) myColors.primary else myColors.onSurface,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

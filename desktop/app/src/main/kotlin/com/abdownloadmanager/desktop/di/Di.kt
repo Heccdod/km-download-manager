@@ -597,6 +597,7 @@ val appModule = module {
                 json = get(),
             ),
             appSettings = get(),
+            themeManager = get(),
         )
     }
     single {

@@ -5,26 +5,39 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.abdownloadmanager.desktop.pages.home.ToolbarActionId
 import com.abdownloadmanager.desktop.storage.AppSettingsStorage
 import com.abdownloadmanager.desktop.storage.DesktopDefinedPaths
+import com.abdownloadmanager.shared.ui.theme.ThemeManager
 import com.abdownloadmanager.shared.ui.theme.parseHexColorOrNull
 import com.abdownloadmanager.shared.ui.theme.toHexRgb
 import ir.amirab.util.compose.IconSource
+import ir.amirab.util.flow.combineStateFlows
 import ir.amirab.util.flow.mapStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
+data class EffectiveBackgroundRenderState(
+    val bitmap: ImageBitmap?,
+    val opacity: Float,
+    val blurRadiusDp: Float,
+    val readabilityOverlay: Float,
+)
+
 /**
- * 桌面端外观自定义管理器（负责窗口背景预设/图片导入与透明度/模糊度调节、功能栏色彩与图标自定义）
+ * 桌面端外观自定义管理器（负责窗口背景跟随主题/独立预设/图片导入、透明度/模糊度调节、功能栏色彩与图标自定义）
  */
 class DesktopAppearanceManager(
     private val scope: CoroutineScope,
     private val paths: DesktopDefinedPaths,
     private val persistence: AppearanceCustomizationPersistence,
     private val appSettings: AppSettingsStorage,
+    private val themeManager: ThemeManager,
 ) {
     private val _config = MutableStateFlow(loadNormalizedConfig())
     val config = _config.asStateFlow()
@@ -36,6 +49,27 @@ class DesktopAppearanceManager(
 
     private val _presetThumbnails = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val presetThumbnails = _presetThumbnails.asStateFlow()
+
+    val effectiveBackgroundState: StateFlow<EffectiveBackgroundRenderState> = combineStateFlows(
+        config,
+        currentBackgroundBitmap,
+        themeManager.currentThemeColor,
+    ) { cfg, bitmap, themeColors ->
+        val themePreset = if (cfg.backgroundMode == BackgroundMode.FOLLOW_THEME) {
+            findBuiltinBackgroundPreset(themeColors.backgroundPresetId)
+        } else {
+            null
+        }
+        val useThemeTuning = cfg.backgroundMode == BackgroundMode.FOLLOW_THEME &&
+            cfg.useThemeDefaultBackdropTuning &&
+            themePreset != null
+        EffectiveBackgroundRenderState(
+            bitmap = bitmap,
+            opacity = if (useThemeTuning) themePreset.defaultOpacity else cfg.backgroundOpacity,
+            blurRadiusDp = cfg.backgroundBlurRadiusDp,
+            readabilityOverlay = if (useThemeTuning) themePreset.defaultReadabilityOverlay else cfg.backgroundReadabilityOverlay,
+        )
+    }
 
     val toolbarColorOverrides = config.mapStateFlow { cfg ->
         buildMap {
@@ -51,14 +85,47 @@ class DesktopAppearanceManager(
     val toolbarIconOverrides = _toolbarIconOverrides.asStateFlow()
 
     init {
-        refreshBackgroundBitmapAsync(_config.value)
+        observeThemeBackdropChanges()
+        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value.backgroundPresetId)
         refreshToolbarIconsAsync(_config.value)
         preloadPresetThumbnailsAsync()
     }
 
+    private fun observeThemeBackdropChanges() {
+        scope.launch {
+            var lastObservedThemeKey: Pair<String, String?>? = null
+            themeManager.currentThemeColor
+                .map { it.id to it.backgroundPresetId }
+                .distinctUntilChanged()
+                .collect { (themeId, presetId) ->
+                    val isFirst = lastObservedThemeKey == null
+                    lastObservedThemeKey = themeId to presetId
+                    val cur = _config.value
+                    // 若用户主动选用了带专属艺术背景的主题（非首次初始化），只要未固定为本地自定义文件，即自动联动切换背景
+                    if (!isFirst && presetId != null && cur.backgroundMode != BackgroundMode.CUSTOM_FILE && cur.backgroundMode != BackgroundMode.FOLLOW_THEME) {
+                        commitConfig {
+                            it.copy(
+                                backgroundMode = BackgroundMode.FOLLOW_THEME,
+                                useThemeDefaultBackdropTuning = true,
+                            )
+                        }
+                    }
+                    refreshBackgroundBitmapAsync(_config.value, presetId)
+                }
+        }
+    }
+
     private fun loadNormalizedConfig(): AppearanceCustomizationConfig {
         val loaded = runCatching { persistence.load() }.getOrDefault(AppearanceCustomizationConfig())
+        val validPreset = findBuiltinBackgroundPreset(loaded.selectedPresetId)
+        val normalizedMode = if (loaded.backgroundMode == BackgroundMode.PRESET && validPreset == null) {
+            BackgroundMode.FOLLOW_THEME
+        } else {
+            loaded.backgroundMode
+        }
         return loaded.copy(
+            backgroundMode = normalizedMode,
+            selectedPresetId = validPreset?.id ?: BUILTIN_BACKGROUND_PRESETS.first().id,
             backgroundOpacity = loaded.backgroundOpacity.coerceIn(0f, 1f),
             backgroundBlurRadiusDp = loaded.backgroundBlurRadiusDp.coerceIn(0f, 32f),
             backgroundReadabilityOverlay = loaded.backgroundReadabilityOverlay.coerceIn(0f, 0.85f),
@@ -66,26 +133,36 @@ class DesktopAppearanceManager(
     }
 
     private fun commitConfig(transform: (AppearanceCustomizationConfig) -> AppearanceCustomizationConfig) {
-        val updated = synchronized(this) {
+        synchronized(this) {
             val next = transform(_config.value)
             _config.value = next
             scope.launch(Dispatchers.IO) {
                 runCatching { persistence.save(next) }
             }
-            next
         }
-        return updated.let { Unit }
+    }
+
+    fun followThemeBackground() {
+        commitConfig {
+            it.copy(
+                backgroundMode = BackgroundMode.FOLLOW_THEME,
+                useThemeDefaultBackdropTuning = true,
+            )
+        }
+        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value.backgroundPresetId)
     }
 
     fun selectPresetBackground(presetId: String) {
-        if (BUILTIN_BACKGROUND_PRESETS.none { it.id == presetId }) return
+        val preset = findBuiltinBackgroundPreset(presetId) ?: return
         commitConfig {
             it.copy(
                 backgroundMode = BackgroundMode.PRESET,
-                selectedPresetId = presetId,
+                selectedPresetId = preset.id,
+                backgroundOpacity = preset.defaultOpacity,
+                backgroundReadabilityOverlay = preset.defaultReadabilityOverlay,
             )
         }
-        refreshBackgroundBitmapAsync(_config.value)
+        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value.backgroundPresetId)
     }
 
     fun disableBackground() {
@@ -126,10 +203,18 @@ class DesktopAppearanceManager(
         readabilityOverlay: Float? = null,
     ) {
         commitConfig { cur ->
+            val currentEffective = effectiveBackgroundState.value
+            val nextOpacity = (opacity ?: currentEffective.opacity).coerceIn(0f, 1f)
+            val nextOverlay = (readabilityOverlay ?: currentEffective.readabilityOverlay).coerceIn(0f, 0.85f)
             cur.copy(
-                backgroundOpacity = (opacity ?: cur.backgroundOpacity).coerceIn(0f, 1f),
+                useThemeDefaultBackdropTuning = if (opacity != null || readabilityOverlay != null) {
+                    false
+                } else {
+                    cur.useThemeDefaultBackdropTuning
+                },
+                backgroundOpacity = nextOpacity,
                 backgroundBlurRadiusDp = (blurRadiusDp ?: cur.backgroundBlurRadiusDp).coerceIn(0f, 32f),
-                backgroundReadabilityOverlay = (readabilityOverlay ?: cur.backgroundReadabilityOverlay).coerceIn(0f, 0.85f),
+                backgroundReadabilityOverlay = nextOverlay,
             )
         }
     }
@@ -229,12 +314,21 @@ class DesktopAppearanceManager(
         }
     }
 
-    private fun refreshBackgroundBitmapAsync(cfg: AppearanceCustomizationConfig) {
+    private fun refreshBackgroundBitmapAsync(
+        cfg: AppearanceCustomizationConfig,
+        themeBackgroundPresetId: String?,
+    ) {
         scope.launch(Dispatchers.IO) {
             val bitmap = when (cfg.backgroundMode) {
+                BackgroundMode.FOLLOW_THEME -> {
+                    findBuiltinBackgroundPreset(themeBackgroundPresetId)?.let { preset ->
+                        CustomIconLoader.loadResourceBitmap(preset.resourcePath)
+                    }
+                }
+
                 BackgroundMode.NONE -> null
                 BackgroundMode.PRESET -> {
-                    val preset = BUILTIN_BACKGROUND_PRESETS.find { it.id == cfg.selectedPresetId }
+                    val preset = findBuiltinBackgroundPreset(cfg.selectedPresetId)
                         ?: BUILTIN_BACKGROUND_PRESETS.first()
                     CustomIconLoader.loadResourceBitmap(preset.resourcePath)
                 }

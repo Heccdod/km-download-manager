@@ -8,6 +8,7 @@ import java.io.File
 
 @Serializable
 enum class BackgroundMode {
+    FOLLOW_THEME,
     NONE,
     PRESET,
     CUSTOM_FILE,
@@ -15,9 +16,10 @@ enum class BackgroundMode {
 
 @Serializable
 data class AppearanceCustomizationConfig(
-    val backgroundMode: BackgroundMode = BackgroundMode.NONE,
+    val backgroundMode: BackgroundMode = BackgroundMode.FOLLOW_THEME,
     val selectedPresetId: String = BUILTIN_BACKGROUND_PRESETS.first().id,
     val customBackgroundPath: String? = null,
+    val useThemeDefaultBackdropTuning: Boolean = true,
     val backgroundOpacity: Float = 0.45f,
     val backgroundBlurRadiusDp: Float = 0f,
     val backgroundReadabilityOverlay: Float = 0.18f,
@@ -30,6 +32,8 @@ data class BuiltinBackgroundPreset(
     val id: String,
     val resourcePath: String,
     val isDarkFriendly: Boolean,
+    val defaultOpacity: Float,
+    val defaultReadabilityOverlay: Float,
 )
 
 val BUILTIN_BACKGROUND_PRESETS = listOf(
@@ -37,28 +41,43 @@ val BUILTIN_BACKGROUND_PRESETS = listOf(
         id = "china_ink",
         resourcePath = "backgrounds/preset_china_ink.jpg",
         isDarkFriendly = false,
+        defaultOpacity = 0.88f,
+        defaultReadabilityOverlay = 0.10f,
     ),
     BuiltinBackgroundPreset(
         id = "moonlit_night",
         resourcePath = "backgrounds/preset_moonlit_night.jpg",
         isDarkFriendly = true,
+        defaultOpacity = 0.86f,
+        defaultReadabilityOverlay = 0.16f,
     ),
     BuiltinBackgroundPreset(
         id = "mid_autumn_moon",
         resourcePath = "backgrounds/preset_mid_autumn_moon.jpg",
         isDarkFriendly = false,
+        defaultOpacity = 0.86f,
+        defaultReadabilityOverlay = 0.12f,
     ),
     BuiltinBackgroundPreset(
         id = "verdant_breeze",
         resourcePath = "backgrounds/preset_verdant_breeze.jpg",
         isDarkFriendly = false,
+        defaultOpacity = 0.86f,
+        defaultReadabilityOverlay = 0.14f,
     ),
     BuiltinBackgroundPreset(
         id = "crimson_lantern",
         resourcePath = "backgrounds/preset_crimson_lantern.jpg",
         isDarkFriendly = false,
+        defaultOpacity = 0.88f,
+        defaultReadabilityOverlay = 0.10f,
     ),
 )
+
+fun findBuiltinBackgroundPreset(id: String?): BuiltinBackgroundPreset? {
+    if (id.isNullOrBlank()) return null
+    return BUILTIN_BACKGROUND_PRESETS.find { it.id == id }
+}
 
 interface AppearanceCustomizationPersistence {
     fun load(): AppearanceCustomizationConfig
