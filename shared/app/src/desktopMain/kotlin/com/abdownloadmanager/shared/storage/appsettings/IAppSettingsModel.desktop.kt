@@ -63,6 +63,9 @@ data class AppSettingsModel(
     val toolbarColoredIcons: Boolean,
     val autoCheckForUpdates: Boolean,
     val receivePreReleaseUpdates: Boolean,
+    val monitorClipboard: Boolean,
+    val clipboardAutoStart: Boolean,
+    val clipboardOnlyRegisteredTypes: Boolean,
 ) : IAppSettingsModel {
     companion object {
     }
@@ -87,6 +90,12 @@ val DesktopSettingsSchema = S.typeSafeObject(
             .catch(PlatformDefaultSettings.autoCheckForUpdates)
         prop(AppSettingsModel::receivePreReleaseUpdates) bind S.boolean()
             .catch(PlatformDefaultSettings.receivePreReleaseUpdates)
+        prop(AppSettingsModel::monitorClipboard) bind S.boolean()
+            .catch(PlatformDefaultSettings.monitorClipboard)
+        prop(AppSettingsModel::clipboardAutoStart) bind S.boolean()
+            .catch(PlatformDefaultSettings.clipboardAutoStart)
+        prop(AppSettingsModel::clipboardOnlyRegisteredTypes) bind S.boolean()
+            .catch(PlatformDefaultSettings.clipboardOnlyRegisteredTypes)
     },
     factory = {
         PlatformAppSettingsModel(
@@ -139,6 +148,9 @@ val DesktopSettingsSchema = S.typeSafeObject(
             toolbarColoredIcons = it[AppSettingsModel::toolbarColoredIcons],
             autoCheckForUpdates = it[AppSettingsModel::autoCheckForUpdates],
             receivePreReleaseUpdates = it[AppSettingsModel::receivePreReleaseUpdates],
+            monitorClipboard = it[AppSettingsModel::monitorClipboard],
+            clipboardAutoStart = it[AppSettingsModel::clipboardAutoStart],
+            clipboardOnlyRegisteredTypes = it[AppSettingsModel::clipboardOnlyRegisteredTypes],
         )
     }
 ).asSettingsSchema()

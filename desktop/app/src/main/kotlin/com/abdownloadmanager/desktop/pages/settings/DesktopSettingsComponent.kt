@@ -8,6 +8,7 @@ import com.abdownloadmanager.desktop.pages.appearance.ThemeEditorUiState
 import com.abdownloadmanager.desktop.pages.settings.SettingSection.*
 import com.abdownloadmanager.desktop.repository.AppRepository
 import com.abdownloadmanager.desktop.storage.AppSettingsStorage
+import com.abdownloadmanager.desktop.storage.ExtensionSyncStorage
 import com.abdownloadmanager.desktop.storage.PageStatesStorage
 import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.desktop.utils.renderapi.CustomRenderApi
@@ -18,8 +19,13 @@ import com.abdownloadmanager.shared.settings.BaseSettingsComponent
 import com.abdownloadmanager.shared.settings.CommonSettings
 import com.abdownloadmanager.shared.storage.impl.DNSStorage
 import com.abdownloadmanager.shared.ui.configurable.ConfigurableGroup
+import com.abdownloadmanager.shared.ui.configurable.item.BooleanConfigurable
+import com.abdownloadmanager.shared.ui.configurable.item.IntConfigurable
+import com.abdownloadmanager.shared.ui.configurable.item.StringConfigurable
 import com.abdownloadmanager.shared.ui.theme.ThemeInfo
 import com.abdownloadmanager.shared.ui.theme.ThemeManager
+import com.abdownloadmanager.shared.util.EmptyStringSource
+import com.abdownloadmanager.shared.util.asToggledStringSource
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationOptions
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationPreview
 import com.abdownloadmanager.shared.util.DownloadFolderMigrationProgress
@@ -34,6 +40,7 @@ import ir.amirab.util.compose.IconSource
 import ir.amirab.util.compose.StringSource
 import ir.amirab.util.compose.asStringSource
 import ir.amirab.util.compose.localizationmanager.LanguageManager
+import ir.amirab.util.flow.createMutableStateFlowFromStateFlow
 import ir.amirab.util.flow.mapStateFlow
 import ir.amirab.util.flow.mapTwoWayStateFlow
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +57,9 @@ sealed class SettingSection(
 ) {
     data object Appearance :
         SettingSection(MyIcons.appearance, Res.string.appearance.asStringSource())
+
+    data object Configuration :
+        SettingSection(MyIcons.settings, Res.string.settings_section_configuration.asStringSource())
 
     data object Network : SettingSection(MyIcons.network, Res.string.network.asStringSource())
     data object DownloadEngine :
@@ -90,6 +100,7 @@ class DesktopSettingsComponent(
     private val folderMigrationService by inject<DownloadFolderMigrationService>()
     private val categoryManager by inject<CategoryManager>()
     val perHostSettingsManager by inject<PerHostSettingsManager>()
+    val extensionSyncStorage by inject<ExtensionSyncStorage>()
 
     private val _folderDraftResetSignal = MutableStateFlow(0)
     val folderDraftResetSignal = _folderDraftResetSignal.asStateFlow()
@@ -105,6 +116,12 @@ class DesktopSettingsComponent(
 
     private val _showToolbarCustomizeDialog = MutableStateFlow(false)
     val showToolbarCustomizeDialog = _showToolbarCustomizeDialog.asStateFlow()
+
+    private val _showExtensionShortcutsDialog = MutableStateFlow(false)
+    val showExtensionShortcutsDialog = _showExtensionShortcutsDialog.asStateFlow()
+
+    private val _showFloatingBarConfigDialog = MutableStateFlow(false)
+    val showFloatingBarConfigDialog = _showFloatingBarConfigDialog.asStateFlow()
 
     fun openEditTheme(themeInfo: ThemeInfo) {
         val colors = themeManager.getThemeById(themeInfo.id) ?: return
@@ -136,6 +153,22 @@ class DesktopSettingsComponent(
 
     fun closeToolbarCustomizeDialog() {
         _showToolbarCustomizeDialog.value = false
+    }
+
+    fun openExtensionShortcutsDialog() {
+        _showExtensionShortcutsDialog.value = true
+    }
+
+    fun closeExtensionShortcutsDialog() {
+        _showExtensionShortcutsDialog.value = false
+    }
+
+    fun openFloatingBarConfigDialog() {
+        _showFloatingBarConfigDialog.value = true
+    }
+
+    fun closeFloatingBarConfigDialog() {
+        _showFloatingBarConfigDialog.value = false
     }
 
     private val allConfigs = object : SettingSectionGetter {
@@ -203,13 +236,6 @@ class DesktopSettingsComponent(
                         )
                     ),
                     ConfigurableGroup(
-                        groupTitle = MutableStateFlow(Res.string.settings_group_system_and_tray.asStringSource()),
-                        nestedConfigurable = listOf(
-                            CommonSettings.autoStartConfig(appSettings),
-                            DesktopSettings.useSystemTray(appSettings),
-                        )
-                    ),
-                    ConfigurableGroup(
                         groupTitle = MutableStateFlow(Res.string.settings_group_sound.asStringSource()),
                         mainConfigurable = CommonSettings.playSoundNotification(appSettings),
                         nestedVisible = appSettings.notificationSound,
@@ -226,6 +252,204 @@ class DesktopSettingsComponent(
                         )
                     )
                 )
+
+                Configuration -> {
+                    val syncProfileFlow = extensionSyncStorage.profileFlow
+                    val extEnabledFlow = syncProfileFlow.mapStateFlow { it.extensionEnabled }
+                    val contextMenuEnabledFlow = syncProfileFlow.mapStateFlow { it.extensionEnabled && it.contextMenuEnabled }
+                    val clipboardMonitorFlow = appSettings.monitorClipboard
+                    listOf(
+                        ConfigurableGroup(
+                            groupTitle = MutableStateFlow(Res.string.settings_group_system_and_tray.asStringSource()),
+                            nestedConfigurable = listOf(
+                                CommonSettings.autoStartConfig(appSettings),
+                                DesktopSettings.useSystemTray(appSettings),
+                            )
+                        ),
+                        ConfigurableGroup(
+                            groupTitle = MutableStateFlow(Res.string.settings_group_clipboard_monitor.asStringSource()),
+                            mainConfigurable = BooleanConfigurable(
+                                title = Res.string.cfg_monitor_clipboard.asStringSource(),
+                                description = Res.string.cfg_monitor_clipboard_desc.asStringSource(),
+                                backedBy = appSettings.monitorClipboard,
+                                describe = { it.asToggledStringSource() },
+                            ),
+                            nestedVisible = clipboardMonitorFlow,
+                            nestedConfigurable = listOf(
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_clipboard_only_registered.asStringSource(),
+                                    description = Res.string.cfg_clipboard_only_registered_desc.asStringSource(),
+                                    backedBy = appSettings.clipboardOnlyRegisteredTypes,
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_clipboard_auto_start.asStringSource(),
+                                    description = Res.string.cfg_clipboard_auto_start_desc.asStringSource(),
+                                    backedBy = appSettings.clipboardAutoStart,
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                            ),
+                        ),
+                        ConfigurableGroup(
+                            groupTitle = MutableStateFlow(Res.string.settings_group_browser_capture.asStringSource()),
+                            mainConfigurable = BooleanConfigurable(
+                                title = Res.string.cfg_ext_enabled.asStringSource(),
+                                description = Res.string.cfg_ext_enabled_desc.asStringSource(),
+                                backedBy = createMutableStateFlowFromStateFlow(
+                                    scope = scope,
+                                    flow = syncProfileFlow.mapStateFlow { it.extensionEnabled },
+                                    updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(extensionEnabled = v) } },
+                                ),
+                                describe = { it.asToggledStringSource() },
+                            ),
+                            nestedVisible = extEnabledFlow,
+                            nestedConfigurable = listOf(
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_ext_auto_capture.asStringSource(),
+                                    description = Res.string.cfg_ext_auto_capture_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.autoCaptureLinks },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(autoCaptureLinks = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                                StringConfigurable(
+                                    title = Res.string.cfg_ext_registered_types.asStringSource(),
+                                    description = Res.string.cfg_ext_registered_types_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.registeredFileTypes.joinToString(", ") },
+                                        updater = { raw ->
+                                            val parsed = parseExtensionList(raw)
+                                            extensionSyncStorage.updateFromDesktop { it.copy(registeredFileTypes = parsed) }
+                                        },
+                                    ),
+                                    describe = { EmptyStringSource },
+                                ),
+                                StringConfigurable(
+                                    title = Res.string.cfg_ext_ignored_types.asStringSource(),
+                                    description = Res.string.cfg_ext_ignored_types_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.ignoredFileTypes.joinToString(", ") },
+                                        updater = { raw ->
+                                            val parsed = parseExtensionList(raw)
+                                            extensionSyncStorage.updateFromDesktop { it.copy(ignoredFileTypes = parsed) }
+                                        },
+                                    ),
+                                    describe = { EmptyStringSource },
+                                ),
+                                IntConfigurable(
+                                    title = Res.string.cfg_ext_min_size_kb.asStringSource(),
+                                    description = Res.string.cfg_ext_min_size_kb_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.captureFileSizeMinimumKb },
+                                        updater = { kb ->
+                                            extensionSyncStorage.updateFromDesktop { it.copy(captureFileSizeMinimumKb = kb) }
+                                        },
+                                    ),
+                                    range = 0..1_048_576,
+                                    describe = { if (it <= 0) Res.string.disabled.asStringSource() else "${it} KB".asStringSource() },
+                                ),
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_ext_send_headers.asStringSource(),
+                                    description = Res.string.cfg_ext_send_headers_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.sendHeaders },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(sendHeaders = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_ext_close_captured_tab.asStringSource(),
+                                    description = Res.string.cfg_ext_close_captured_tab_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.closeNewTabIfItWasCaptured },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(closeNewTabIfItWasCaptured = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_ext_pass_if_offline.asStringSource(),
+                                    description = Res.string.cfg_ext_pass_if_offline_desc.asStringSource(),
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.allowPassDownloadIfAppNotRespond },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(allowPassDownloadIfAppNotRespond = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                            ),
+                        ),
+                        ConfigurableGroup(
+                            groupTitle = MutableStateFlow(Res.string.settings_group_browser_interactions.asStringSource()),
+                            nestedConfigurable = listOf(
+                                DesktopSettings.actionItem(
+                                    title = Res.string.cfg_shortcuts_dialog_title.asStringSource(),
+                                    description = Res.string.cfg_shortcuts_dialog_desc.asStringSource(),
+                                    buttonText = Res.string.settings_customize_button.asStringSource(),
+                                    onClick = ::openExtensionShortcutsDialog,
+                                ),
+                                DesktopSettings.actionItem(
+                                    title = Res.string.cfg_floating_bar_dialog_title.asStringSource(),
+                                    description = Res.string.cfg_floating_bar_dialog_desc.asStringSource(),
+                                    buttonText = Res.string.settings_customize_button.asStringSource(),
+                                    onClick = ::openFloatingBarConfigDialog,
+                                ),
+                            ),
+                        ),
+                        ConfigurableGroup(
+                            groupTitle = MutableStateFlow(Res.string.settings_group_browser_context_menu.asStringSource()),
+                            mainConfigurable = BooleanConfigurable(
+                                title = Res.string.cfg_context_menu_enabled.asStringSource(),
+                                description = Res.string.cfg_context_menu_enabled_desc.asStringSource(),
+                                backedBy = createMutableStateFlowFromStateFlow(
+                                    scope = scope,
+                                    flow = syncProfileFlow.mapStateFlow { it.contextMenuEnabled },
+                                    updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(contextMenuEnabled = v) } },
+                                ),
+                                describe = { it.asToggledStringSource() },
+                            ),
+                            nestedVisible = contextMenuEnabledFlow,
+                            nestedConfigurable = listOf(
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_context_menu_link.asStringSource(),
+                                    description = EmptyStringSource,
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.contextMenuDownloadLink },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(contextMenuDownloadLink = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_context_menu_selection.asStringSource(),
+                                    description = EmptyStringSource,
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.contextMenuDownloadSelection },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(contextMenuDownloadSelection = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                                BooleanConfigurable(
+                                    title = Res.string.cfg_context_menu_all_links.asStringSource(),
+                                    description = EmptyStringSource,
+                                    backedBy = createMutableStateFlowFromStateFlow(
+                                        scope = scope,
+                                        flow = syncProfileFlow.mapStateFlow { it.contextMenuDownloadAllLinks },
+                                        updater = { v -> extensionSyncStorage.updateFromDesktop { it.copy(contextMenuDownloadAllLinks = v) } },
+                                    ),
+                                    describe = { it.asToggledStringSource() },
+                                ),
+                            ),
+                        ),
+                    )
+                }
 
                 Network -> listOf(
                     ConfigurableGroup(
@@ -498,6 +722,7 @@ class DesktopSettingsComponent(
 
     var pages = listOf(
         Appearance,
+        Configuration,
         DownloadEngine,
         SiteManager,
         Network,
@@ -519,6 +744,13 @@ class DesktopSettingsComponent(
     sealed interface Effects : BaseSettingsComponent.Effects.Platform {
         data object BringToFront : Effects
         data object PickLocalUpdatePackage : Effects
+    }
+
+    private fun parseExtensionList(raw: String): List<String> {
+        return raw.split(",", ";", " ", "\n")
+            .map { it.trim().lowercase().removePrefix(".") }
+            .filter { it.isNotEmpty() }
+            .distinct()
     }
 }
 

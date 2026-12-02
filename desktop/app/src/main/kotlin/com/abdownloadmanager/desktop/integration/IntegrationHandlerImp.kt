@@ -37,6 +37,7 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
     private val themeManager by inject<ThemeManager>()
     private val extensionSyncStorage by inject<ExtensionSyncStorage>()
     private val perHostSettingsManager by inject<PerHostSettingsManager>()
+    private val siteSyncBridge by inject<SiteSyncBridge>()
 
     override suspend fun addDownloadByGui(
         request: AddDownloadsFromIntegration
@@ -96,13 +97,21 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
 
     override fun updateSyncConfig(request: UpdateExtensionSyncRequest): UpdateSyncConfigResult {
         val (conflict, stored) = extensionSyncStorage.updateProfile(request)
+        if (!conflict) {
+            siteSyncBridge.onExtensionProfilePushed(
+                pushedSiteRules = request.profile.siteRules,
+                baseRevision = request.baseRevision,
+                force = request.force,
+            )
+        }
+        val latest = extensionSyncStorage.getState()
         return UpdateSyncConfigResult(
             conflict = conflict,
             response = SyncConfigResponse(
                 desktop = buildDesktopSyncState(),
-                extensionProfile = stored.profile,
-                revision = stored.revision,
-                updatedAtEpochMs = stored.updatedAtEpochMs,
+                extensionProfile = latest.profile,
+                revision = latest.revision,
+                updatedAtEpochMs = latest.updatedAtEpochMs,
             ),
         )
     }

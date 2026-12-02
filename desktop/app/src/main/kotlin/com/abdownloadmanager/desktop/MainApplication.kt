@@ -4,8 +4,10 @@ import com.abdownloadmanager.desktop.di.Di
 import com.abdownloadmanager.desktop.repository.AppRepository
 import com.abdownloadmanager.desktop.ui.Ui
 import com.abdownloadmanager.desktop.utils.GlobalAppExceptionHandler
+import com.abdownloadmanager.desktop.integration.SiteSyncBridge
 import com.abdownloadmanager.desktop.nativemessaging.NativeMessaging
 import com.abdownloadmanager.desktop.pages.scheduler.ItemScheduleManager
+import com.abdownloadmanager.desktop.util.ClipboardMonitorService
 import com.abdownloadmanager.desktop.utils.renderapi.CustomRenderApi
 import com.abdownloadmanager.desktop.utils.singleInstance.SingleInstanceInitialized
 import com.abdownloadmanager.integration.Integration
@@ -29,6 +31,8 @@ class MainApplication : AutoCloseable,
     private val keepAwakeManager: KeepAwakeManager by inject()
     private val customRenderApi: CustomRenderApi by inject()
     private val itemScheduleManager: ItemScheduleManager by inject()
+    private val siteSyncBridge: SiteSyncBridge by inject()
+    private val clipboardMonitorService: ClipboardMonitorService by inject()
 
     private val browserNativeMessaging: NativeMessaging by inject()
     fun start(
@@ -47,6 +51,8 @@ class MainApplication : AutoCloseable,
                 integration.boot()
                 downloadSystem.boot()
                 itemScheduleManager.boot()
+                siteSyncBridge.boot()
+                clipboardMonitorService.boot()
                 previousVersion.boot()
                 keepAwakeManager.boot()
                 //waiting for compose kmp to add multi launcher to nativeDistributions,the PR is already exists but not merger

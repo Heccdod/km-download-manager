@@ -12,4 +12,7 @@ actual object PlatformDefaultSettings : DefaultAppSettings() {
     val toolbarColoredIcons: Boolean get() = true
     val autoCheckForUpdates: Boolean get() = true
     val receivePreReleaseUpdates: Boolean get() = false
+    val monitorClipboard: Boolean get() = false
+    val clipboardAutoStart: Boolean get() = false
+    val clipboardOnlyRegisteredTypes: Boolean get() = true
 }

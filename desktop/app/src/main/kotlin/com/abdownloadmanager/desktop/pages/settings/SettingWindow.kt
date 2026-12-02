@@ -94,6 +94,8 @@ private fun SettingWindow(
         val themeEditorState by settingsComponent.themeEditorState.collectAsState()
         val showBgCustomize by settingsComponent.showBackgroundCustomizeDialog.collectAsState()
         val showToolbarCustomize by settingsComponent.showToolbarCustomizeDialog.collectAsState()
+        val showExtShortcuts by settingsComponent.showExtensionShortcutsDialog.collectAsState()
+        val showFloatingBarConfig by settingsComponent.showFloatingBarConfigDialog.collectAsState()
         SettingsPage(settingsComponent, onRequestCloseWindow)
         DownloadFolderMigrationDialog(settingsComponent)
         ThemeEditorDialog(
@@ -110,6 +112,16 @@ private fun SettingWindow(
             visible = showToolbarCustomize,
             appearanceManager = settingsComponent.appearanceManager,
             onDismiss = settingsComponent::closeToolbarCustomizeDialog,
+        )
+        ExtensionShortcutsDialog(
+            visible = showExtShortcuts,
+            extensionSyncStorage = settingsComponent.extensionSyncStorage,
+            onDismiss = settingsComponent::closeExtensionShortcutsDialog,
+        )
+        FloatingBarConfigDialog(
+            visible = showFloatingBarConfig,
+            extensionSyncStorage = settingsComponent.extensionSyncStorage,
+            onDismiss = settingsComponent::closeFloatingBarConfigDialog,
         )
     }
 }

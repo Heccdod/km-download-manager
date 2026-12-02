@@ -18,8 +18,10 @@ import com.abdownloadmanager.desktop.PowerActionManager
 import com.abdownloadmanager.desktop.actions.onevennts.DesktopOnDownloadCompletionActionProvider
 import com.abdownloadmanager.desktop.actions.onevennts.DesktopOnQueueEventActionProvider
 import com.abdownloadmanager.desktop.integration.IntegrationHandlerImp
+import com.abdownloadmanager.desktop.integration.SiteSyncBridge
 import com.abdownloadmanager.desktop.pages.category.DesktopCategoryDialogManager
 import com.abdownloadmanager.desktop.pages.scheduler.ItemScheduleManager
+import com.abdownloadmanager.desktop.util.ClipboardMonitorService
 import com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager
 import com.abdownloadmanager.desktop.pages.appearance.JsonFileAppearanceCustomizationPersistence
 import com.abdownloadmanager.desktop.pages.settings.FontManager
@@ -453,6 +455,20 @@ val integrationModule = module {
         ExtensionSyncStorage(
             file = definedPaths.extensionSyncConfigFile.toFile(),
             json = get(),
+        )
+    }
+    single {
+        SiteSyncBridge(
+            scope = get(),
+            perHostSettingsManager = get(),
+            extensionSyncStorage = get(),
+        )
+    }
+    single {
+        ClipboardMonitorService(
+            scope = get(),
+            appSettings = get(),
+            extensionSyncStorage = get(),
         )
     }
     single<IntegrationHandler> {
