@@ -34,6 +34,7 @@ import ir.amirab.downloader.downloaditem.DownloadStatus
 import ir.amirab.downloader.downloaditem.EmptyContext
 import ir.amirab.downloader.downloaditem.IDownloadCredentials
 import ir.amirab.downloader.queue.QueueManager
+import ir.amirab.downloader.utils.DuplicateFilterByPath
 import ir.amirab.downloader.utils.OnDuplicateStrategy
 import ir.amirab.downloader.utils.orDefault
 import ir.amirab.util.FileNameValidator
@@ -46,17 +47,55 @@ import ir.amirab.util.toSingleLine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.selects.select
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 静默/提示模式下检测到文件已存在下载任务时，用户的交互决策。
+ * 静默/提示模式下检测到存在同名文件或同路径下载任务时，用户的交互决策。
  */
 enum class DuplicateDownloadAction {
     Overwrite,
     Skip,
     AddNumbered,
+}
+
+/**
+ * 初始分类与默认保存目录的同步解析结果，用于消除构造 [BaseAddSingleDownloadComponent]
+ * 时的分类目录异步切换竞态。
+ */
+data class InitialCategoryResolution(
+    val selectedCategory: Category?,
+    val useCategory: Boolean,
+    val folder: String,
+)
+
+fun resolveInitialCategoryAndFolder(
+    categoryManager: CategoryManager,
+    defaultSaveLocation: String,
+    useCategoryByDefault: Boolean,
+    initialName: String,
+    initialLink: String,
+): InitialCategoryResolution {
+    val matchedCategory = categoryManager.getCategoryOf(
+        CategoryItem(
+            fileName = initialName,
+            url = initialLink,
+        )
+    )
+    val selectedCategory = matchedCategory ?: categoryManager.getCategories().firstOrNull()
+    val useCategory = useCategoryByDefault && matchedCategory != null
+    val folder = if (useCategory) {
+        matchedCategory?.getDownloadPath()?.takeIf { it.isNotBlank() } ?: defaultSaveLocation
+    } else {
+        defaultSaveLocation
+    }
+    return InitialCategoryResolution(
+        selectedCategory = selectedCategory,
+        useCategory = useCategory,
+        folder = folder,
+    )
 }
 
 abstract class BaseAddSingleDownloadComponent(
@@ -82,7 +121,7 @@ abstract class BaseAddSingleDownloadComponent(
     id: String,
     downloaderInUi: DownloaderInUi<IDownloadCredentials, *, *, *, *, *, *, *, *, *>,
     initialCredentials: AddDownloadCredentialsInUiProps,
-    private val onSilentDuplicateDetected: ((fileName: String, downloadUrl: String, onDecision: (DuplicateDownloadAction) -> Unit) -> Unit)? = null,
+    private val onSilentDuplicateDetected: ((fileName: String, downloadUrl: String, saveFolder: String, onDecision: (DuplicateDownloadAction) -> Unit) -> Unit)? = null,
     private val onSilentDuplicateDisposed: (() -> Unit)? = null,
 ) : AddDownloadComponent(
     ctx = ctx,
@@ -102,8 +141,16 @@ abstract class BaseAddSingleDownloadComponent(
             ?.let(FilenameFixer::fix)
             ?.takeIf { FileNameValidator.isValidFileName(it) }
         ?: if (initialCredentials.credentials.link.isNotBlank()) "download" else ""
+    // 构造输入检查器前同步解析初始分类与保存目录，彻底消除分类异步切换导致首检落在根目录的竞态
+    private val initialCategoryResolution = resolveInitialCategoryAndFolder(
+        categoryManager = categoryManager,
+        defaultSaveLocation = appRepository.saveLocation.value,
+        useCategoryByDefault = appSettings.useCategoryByDefault.value,
+        initialName = resolvedInitialName,
+        initialLink = initialCredentials.credentials.link,
+    )
     val downloadInputsComponent = downloaderInUi.createNewDownloadInputs(
-        initialFolder = appRepository.saveLocation.value,
+        initialFolder = initialCategoryResolution.folder,
         initialName = resolvedInitialName,
         downloadSystem = downloadSystem,
         scope = scope,
@@ -112,10 +159,10 @@ abstract class BaseAddSingleDownloadComponent(
     val downloadChecker = downloadInputsComponent.newDownloadUiChecker
 
     val categories = categoryManager.categoriesFlow
-    private val _selectedCategory: MutableStateFlow<Category?> = MutableStateFlow(categories.value.firstOrNull())
+    private val _selectedCategory: MutableStateFlow<Category?> = MutableStateFlow(initialCategoryResolution.selectedCategory)
     val selectedCategory = _selectedCategory.asStateFlow()
 
-    private val _useCategory = MutableStateFlow(false)
+    private val _useCategory = MutableStateFlow(initialCategoryResolution.useCategory)
     val useCategory = _useCategory.asStateFlow()
     fun setUseCategory(useCategory: Boolean) {
         _useCategory.update { useCategory }
@@ -466,8 +513,45 @@ abstract class BaseAddSingleDownloadComponent(
         }
         val promptHandler = onSilentDuplicateDetected ?: return false
         val dispatcher = silentDuplicateDecisionDispatcher ?: return false
-        promptHandler(name.value, credentials.value.link, dispatcher)
+        promptHandler(name.value, credentials.value.link, folder.value, dispatcher)
         return true
+    }
+
+    /**
+     * 静默执行真正开始下载前的终极同步核验兜底：
+     * 同步刷新一次可能刚因响应头文件名变化而命中的分类目录，并同时检查下载列表与磁盘同名文件。
+     */
+    private suspend fun hasDuplicateAtCurrentDestination(): Boolean {
+        if (onDuplicateStrategy.value != null) return false
+        val currentName = name.value
+        if (currentName.isBlank()) return false
+        if (appSettings.useCategoryByDefault.value && !userManuallyChangedFolder) {
+            val resolved = resolveInitialCategoryAndFolder(
+                categoryManager = categoryManager,
+                defaultSaveLocation = appRepository.saveLocation.value,
+                useCategoryByDefault = true,
+                initialName = currentName,
+                initialLink = credentials.value.link,
+            )
+            if (selectedCategory.value != resolved.selectedCategory) {
+                _selectedCategory.update { resolved.selectedCategory }
+            }
+            if (useCategory.value != resolved.useCategory) {
+                _useCategory.update { resolved.useCategory }
+            }
+            if (folder.value != resolved.folder) {
+                setFolderInternal(resolved.folder)
+            }
+        }
+        val currentFolder = folder.value
+        if (currentFolder.isBlank()) return false
+        val targetFile = File(currentFolder, currentName)
+        val duplicateFilter = DuplicateFilterByPath(targetFile)
+        val existingItems = downloadSystem.getDownloadItemsBy(duplicateFilter::isDuplicate)
+        if (existingItems.isNotEmpty()) {
+            return true
+        }
+        return targetFile.exists() && targetFile.isFile
     }
 
     private fun executeSilentImportAction(silentImport: SilentImportOptions) {
@@ -503,9 +587,12 @@ abstract class BaseAddSingleDownloadComponent(
                     // and I don't want this coroutine to be halted infinitely
                     withTimeout(10.seconds) {
                         canAddToDownloads.first { it }
+                        if (hasDuplicateAtCurrentDestination()) {
+                            return@withTimeout SilentImportWaitOutcome.DuplicateExists
+                        }
                         executeSilentImportAction(silentImport)
+                        SilentImportWaitOutcome.AutoAdded
                     }
-                    SilentImportWaitOutcome.AutoAdded
                 } catch (_: Exception) {
                     SilentImportWaitOutcome.NeedUserDialog
                 }
@@ -517,7 +604,8 @@ abstract class BaseAddSingleDownloadComponent(
                     val startTime = System.currentTimeMillis()
                     for (i in channel) {
                         when (i) {
-                            is CanAddResult.DownloadAlreadyExists -> {
+                            is CanAddResult.DownloadAlreadyExists,
+                            CanAddResult.FileAlreadyExistsOnDisk -> {
                                 return@async SilentImportWaitOutcome.DuplicateExists
                             }
 
@@ -597,7 +685,7 @@ abstract class BaseAddSingleDownloadComponent(
                             }
                         }
                         silentDuplicateDecisionDispatcher = dispatcher
-                        duplicateHandler.invoke(name.value, credentials.value.link, dispatcher)
+                        duplicateHandler.invoke(name.value, credentials.value.link, folder.value, dispatcher)
                     }
                 }
 

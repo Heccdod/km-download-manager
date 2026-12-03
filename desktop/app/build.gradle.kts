@@ -100,11 +100,6 @@ val isAOTEnabled = false
 
 tasks.processResources {
     from(tasks.named("exportLibraryDefinitions"))
-    // 内嵌应用 PNG 图标供 Windows 原生 Toast 通知（HKCU AUMID IconUri）释放使用
-    from(project.file("icons/icon.png")) {
-        into("icons")
-        rename { "toast-icon.png" }
-    }
 }
 
 val cliBinaryName = "${getAppName()}Cli"

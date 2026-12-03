@@ -15,7 +15,6 @@ import com.abdownloadmanager.desktop.pages.poweractionalert.PowerActionComponent
 import com.abdownloadmanager.desktop.pages.queue.QueuesComponent
 import com.abdownloadmanager.desktop.pages.settings.DesktopSettingsComponent
 import com.abdownloadmanager.desktop.pages.singleDownloadPage.DesktopSingleDownloadComponent
-import com.abdownloadmanager.desktop.pages.toast.WindowsNativeToastService
 import com.abdownloadmanager.desktop.pages.toast.enqueueToastWithCapacity
 import com.abdownloadmanager.desktop.repository.AppRepository
 import com.abdownloadmanager.desktop.storage.AppSettingsStorage
@@ -130,7 +129,6 @@ class AppComponent(
     val iconFromUriResolver: IIconResolver by inject()
     val updaterManager: UpdateManager by inject()
     val extraDownloadSettingStorage: ExtraDownloadSettingsStorage<DesktopExtraDownloadItemSettings> by inject()
-    private val windowsNativeToastService: WindowsNativeToastService by inject()
     val useSystemTray = appSettings.useSystemTray
     fun openHome() {
         scope.launch {
@@ -407,11 +405,12 @@ class AppComponent(
                         categoryManager = categoryManager,
                         queueManager = queueManager,
                         downloadErrorDialogManager = this,
-                        onSilentDuplicateDetected = { fileName, downloadUrl, onDecision ->
+                        onSilentDuplicateDetected = { fileName, downloadUrl, saveFolder, onDecision ->
                             showDuplicateDownloadToast(
                                 dialogId = config.id,
                                 fileName = fileName,
                                 downloadUrl = downloadUrl,
+                                saveFolder = saveFolder,
                                 onDecision = onDecision,
                             )
                         },
@@ -623,33 +622,16 @@ class AppComponent(
     private val _silentDownloadToasts = MutableStateFlow<List<SilentDownloadToastItem>>(emptyList())
     val silentDownloadToasts: StateFlow<List<SilentDownloadToastItem>> = _silentDownloadToasts.asStateFlow()
     private val suppressAutoProgressDialogIds = java.util.Collections.synchronizedSet(HashSet<Long>())
-    private val activeNativeDuplicateTokens = ConcurrentHashMap<String, String>()
-    private val activeFallbackDuplicateHandlers = ConcurrentHashMap<String, (DuplicateDownloadAction) -> Unit>()
-
-    init {
-        windowsNativeToastService.setOpenDownloadHandler { downloadId ->
-            scope.launch {
-                openDownloadDialog(downloadId)
-                ir.amirab.util.desktop.PlatformAppActivator.active()
-            }
-        }
-    }
-
-    private fun resolveLocalizedString(
-        resource: MyStringResource,
-        fallback: String,
-    ): String {
-        return runCatching {
-            resource.asStringSource().getString()
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback
-    }
+    private val activeDuplicateToastHandlers = ConcurrentHashMap<String, (DuplicateDownloadAction) -> Unit>()
 
     private fun isDialogAwaitingDuplicateDecision(dialogId: String): Boolean {
-        val component = openedAddDownloadDialogs.value.find { it.id == dialogId }
+        val component = _openedAddDownloadDialogs.value.items
+            .mapNotNull { it.instance }
+            .find { it.id == dialogId }
         return component is BaseAddSingleDownloadComponent && component.awaitingSilentDuplicateDecision.value
     }
 
-    private fun enqueueFallbackToast(toast: SilentDownloadToastItem) {
+    private fun enqueueSilentDownloadToast(toast: SilentDownloadToastItem) {
         var evictedPersistent: List<SilentDownloadToastItem> = emptyList()
         _silentDownloadToasts.update { current ->
             val result = enqueueToastWithCapacity(current, toast, maxSize = 4)
@@ -657,7 +639,7 @@ class AppComponent(
             result.retained
         }
         evictedPersistent.forEach { evicted ->
-            val handler = activeFallbackDuplicateHandlers.remove(evicted.toastId)
+            val handler = activeDuplicateToastHandlers.remove(evicted.toastId)
             handler?.invoke(DuplicateDownloadAction.Skip)
         }
     }
@@ -670,135 +652,48 @@ class AppComponent(
         notificationType: NotificationType = NotificationType.Info,
     ) {
         beep(notificationType)
-        val title = if (kind == DownloadToastKind.Completed) {
-            resolveLocalizedString(Res.string.download_finish_toast_title, "Download completed")
-        } else {
-            resolveLocalizedString(Res.string.download_start_toast_title, "Download started")
-        }
-        val fileLabel = resolveLocalizedString(Res.string.silent_download_toast_file_label, "File")
-        val openButtonText = resolveLocalizedString(Res.string.toast_action_open_download_window, "Open download window")
-
-        applicationScope.launch(Dispatchers.IO) {
-            val shownByNative = runCatching {
-                windowsNativeToastService.showStatusToast(
-                    downloadId = downloadId,
-                    title = title,
-                    fileLabel = fileLabel,
-                    fileName = fileName,
-                    downloadUrl = downloadUrl,
-                    openButtonText = openButtonText,
-                )
-            }.getOrDefault(false)
-            if (!shownByNative) {
-                val toast = SilentDownloadToastItem(
-                    downloadId = downloadId,
-                    fileName = fileName,
-                    downloadUrl = downloadUrl,
-                    kind = kind,
-                )
-                enqueueFallbackToast(toast)
-            }
-        }
+        val toast = SilentDownloadToastItem(
+            downloadId = downloadId,
+            fileName = fileName,
+            downloadUrl = downloadUrl,
+            kind = kind,
+        )
+        enqueueSilentDownloadToast(toast)
     }
 
     fun showDuplicateDownloadToast(
         dialogId: String,
         fileName: String,
         downloadUrl: String,
+        saveFolder: String? = null,
         onDecision: (DuplicateDownloadAction) -> Unit,
     ) {
+        if (!isDialogAwaitingDuplicateDecision(dialogId)) {
+            return
+        }
         beep(NotificationType.Warning)
-        val title = resolveLocalizedString(Res.string.duplicate_download_toast_title, "Download task already exists")
-        val fileLabel = resolveLocalizedString(Res.string.silent_download_toast_file_label, "File")
-        val overwriteText = resolveLocalizedString(Res.string.duplicate_download_action_overwrite, "Overwrite")
-        val skipText = resolveLocalizedString(Res.string.duplicate_download_action_skip, "Skip")
-        val newFileText = resolveLocalizedString(Res.string.duplicate_download_action_new_file, "New file")
-
-        val wrappedDecision: (DuplicateDownloadAction) -> Unit = { action ->
-            activeNativeDuplicateTokens.remove(dialogId)
-            onDecision(action)
-        }
-
-        applicationScope.launch(Dispatchers.IO) {
-            if (!isDialogAwaitingDuplicateDecision(dialogId)) {
-                return@launch
-            }
-            val existingToken = activeNativeDuplicateTokens[dialogId]
-            val token = runCatching {
-                windowsNativeToastService.showDuplicateToast(
-                    fileName = fileName,
-                    downloadUrl = downloadUrl,
-                    title = title,
-                    fileLabel = fileLabel,
-                    overwriteButtonText = overwriteText,
-                    skipButtonText = skipText,
-                    newFileButtonText = newFileText,
-                    existingToken = existingToken,
-                    onDecision = wrappedDecision,
-                    onFailedFallback = {
-                        activeNativeDuplicateTokens.remove(dialogId)
-                        if (isDialogAwaitingDuplicateDecision(dialogId)) {
-                            showFallbackDuplicateToast(
-                                dialogId = dialogId,
-                                fileName = fileName,
-                                downloadUrl = downloadUrl,
-                                onDecision = wrappedDecision,
-                            )
-                        }
-                    },
-                )
-            }.getOrNull()
-
-            if (token != null) {
-                // 防止在 Dispatchers.IO 等待期间组件已被外部销毁导致遗留无人管理的常驻通知
-                if (isDialogAwaitingDuplicateDecision(dialogId)) {
-                    activeNativeDuplicateTokens[dialogId] = token
-                } else {
-                    windowsNativeToastService.removeDuplicateToast(token)
-                }
-            } else if (isDialogAwaitingDuplicateDecision(dialogId)) {
-                showFallbackDuplicateToast(
-                    dialogId = dialogId,
-                    fileName = fileName,
-                    downloadUrl = downloadUrl,
-                    onDecision = wrappedDecision,
-                )
-            }
-        }
-    }
-
-    private fun showFallbackDuplicateToast(
-        dialogId: String,
-        fileName: String,
-        downloadUrl: String,
-        onDecision: (DuplicateDownloadAction) -> Unit,
-    ) {
         val toast = SilentDownloadToastItem(
             downloadId = -1L,
             fileName = fileName,
             downloadUrl = downloadUrl,
+            saveFolder = saveFolder,
             kind = DownloadToastKind.DuplicatePrompt,
             duplicateDialogId = dialogId,
         )
-        // 先清理同 dialogId 既有回退卡片的 handler，再以防挤掉常驻卡的策略入队
+        // 先清理同 dialogId 既有卡片的 handler，再按保护常驻卡的策略入队
         _silentDownloadToasts.value
             .filter { it.duplicateDialogId == dialogId }
-            .forEach { activeFallbackDuplicateHandlers.remove(it.toastId) }
-        activeFallbackDuplicateHandlers[toast.toastId] = onDecision
-        enqueueFallbackToast(toast)
+            .forEach { activeDuplicateToastHandlers.remove(it.toastId) }
+        activeDuplicateToastHandlers[toast.toastId] = onDecision
+        enqueueSilentDownloadToast(toast)
     }
 
     fun dismissDuplicateDownloadToast(dialogId: String) {
-        activeNativeDuplicateTokens.remove(dialogId)?.let { token ->
-            applicationScope.launch(Dispatchers.IO) {
-                runCatching { windowsNativeToastService.removeDuplicateToast(token) }
-            }
-        }
         _silentDownloadToasts.update { current ->
             current.filterNot { item ->
                 val matched = item.duplicateDialogId == dialogId
                 if (matched) {
-                    activeFallbackDuplicateHandlers.remove(item.toastId)
+                    activeDuplicateToastHandlers.remove(item.toastId)
                 }
                 matched
             }
@@ -809,13 +704,13 @@ class AppComponent(
         toast: SilentDownloadToastItem,
         action: DuplicateDownloadAction,
     ) {
-        val handler = activeFallbackDuplicateHandlers.remove(toast.toastId)
+        val handler = activeDuplicateToastHandlers.remove(toast.toastId)
         dismissSilentDownloadToast(toast.toastId)
         handler?.invoke(action)
     }
 
     fun dismissSilentDownloadToast(toastId: String) {
-        activeFallbackDuplicateHandlers.remove(toastId)
+        activeDuplicateToastHandlers.remove(toastId)
         _silentDownloadToasts.update { current ->
             current.filterNot { it.toastId == toastId }
         }
@@ -1154,7 +1049,9 @@ class AppComponent(
                 }
                 val matchedId = existingConfigId
                 if (matchedId != null) {
-                    val existingComponent = openedAddDownloadDialogs.value.find { it.id == matchedId }
+                    val existingComponent = _openedAddDownloadDialogs.value.items
+                        .mapNotNull { it.instance }
+                        .find { it.id == matchedId }
                     val isWaitingDuplicateDecision = existingComponent is BaseAddSingleDownloadComponent &&
                         existingComponent.awaitingSilentDuplicateDecision.value
                     if (isWaitingDuplicateDecision) {
@@ -1352,7 +1249,6 @@ class AppComponent(
     }
 
     suspend fun exitApp() {
-        runCatching { windowsNativeToastService.dispose() }
         downloadSystem.stopAnything()
         exitProcess(0)
     }
@@ -1604,7 +1500,6 @@ class AppComponent(
 
     fun restartApp() {
         scope.launch {
-            runCatching { windowsNativeToastService.dispose() }
             downloadSystem.stopAnything()
             val exePath = AppInfo.mainExeFile
             if (exePath != null) {
@@ -1733,6 +1628,7 @@ data class SilentDownloadToastItem(
     val downloadId: Long,
     val fileName: String,
     val downloadUrl: String,
+    val saveFolder: String? = null,
     val kind: DownloadToastKind = DownloadToastKind.Started,
     val createdAtMs: Long = System.currentTimeMillis(),
     val duplicateDialogId: String? = null,

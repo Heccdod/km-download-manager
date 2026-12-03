@@ -191,6 +191,14 @@ fun ResponsiveDialogScope.AddSingleDownloadPage(
                                 }
                             }
 
+                            CanAddResult.FileAlreadyExistsOnDisk -> {
+                                if (onDuplicateStrategy == null) {
+                                    myStringResource(Res.string.file_name_already_exists)
+                                } else {
+                                    null
+                                }
+                            }
+
                             CanAddResult.InvalidFileName -> myStringResource(Res.string.invalid_file_name)
                             else -> null
                         }.takeIf { name.isNotEmpty() }
@@ -247,6 +255,8 @@ private fun ShowSolutionsOnDuplicateDownload(
         }
     }
     val onDuplicateStrategy by component.onDuplicateStrategy.collectAsState()
+    val canAddResult by component.canAddResult.collectAsState()
+    val hasExistingDownloadItem = canAddResult is CanAddResult.DownloadAlreadyExists
     ResponsiveDialog(
         onDismiss = state::hide,
         state = state,
@@ -288,21 +298,23 @@ private fun ShowSolutionsOnDuplicateDownload(
                             component.setOnDuplicateStrategy(OnDuplicateStrategy.OverrideDownload)
                             onRequestClose()
                         }
-                        OnDuplicateStrategySolutionItem(
-                            isSelected = null,
-                            title = myStringResource(Res.string.download_strategy_update_download_link),
-                            description = myStringResource(Res.string.download_strategy_update_download_link_description),
-                        ) {
-                            component.updateDownloadCredentialsOfOriginalDownload()
-                            onRequestClose()
-                        }
-                        OnDuplicateStrategySolutionItem(
-                            isSelected = null,
-                            title = myStringResource(Res.string.download_strategy_show_downloaded_file),
-                            description = myStringResource(Res.string.download_strategy_show_downloaded_file_description),
-                        ) {
-                            component.openDownloadFileForCurrentLink()
-                            onRequestClose()
+                        if (hasExistingDownloadItem) {
+                            OnDuplicateStrategySolutionItem(
+                                isSelected = null,
+                                title = myStringResource(Res.string.download_strategy_update_download_link),
+                                description = myStringResource(Res.string.download_strategy_update_download_link_description),
+                            ) {
+                                component.updateDownloadCredentialsOfOriginalDownload()
+                                onRequestClose()
+                            }
+                            OnDuplicateStrategySolutionItem(
+                                isSelected = null,
+                                title = myStringResource(Res.string.download_strategy_show_downloaded_file),
+                                description = myStringResource(Res.string.download_strategy_show_downloaded_file_description),
+                            ) {
+                                component.openDownloadFileForCurrentLink()
+                                onRequestClose()
+                            }
                         }
                     }
                 }
@@ -458,7 +470,9 @@ private fun MainActionButtons(component: AndroidAddSingleDownloadComponent) {
 
     val onDuplicateStrategy by component.onDuplicateStrategy.collectAsState()
     val canAddResult by component.canAddResult.collectAsState()
-    if (canAddResult is CanAddResult.DownloadAlreadyExists && onDuplicateStrategy == null) {
+    val isDuplicateResult = canAddResult is CanAddResult.DownloadAlreadyExists ||
+        canAddResult is CanAddResult.FileAlreadyExistsOnDisk
+    if (isDuplicateResult && onDuplicateStrategy == null) {
         Row {
             val buttonModifier = Modifier.weight(1f)
             ActionButton(

@@ -9,9 +9,22 @@ interface DuplicateDownloadFilter {
 
 // I moved this logic here because it used multiple times
 class DuplicateFilterByPath(
-    private val file: File,
+    file: File,
 ) : DuplicateDownloadFilter {
+    private val normalizedTarget: File = normalizePath(file)
+
     override fun isDuplicate(downloadItem: IDownloadItem): Boolean {
-        return file == File(downloadItem.folder, downloadItem.name)
+        val candidate = normalizePath(File(downloadItem.folder, downloadItem.name))
+        return normalizedTarget == candidate
+    }
+
+    companion object {
+        fun normalizePath(file: File): File {
+            return runCatching {
+                file.toPath().toAbsolutePath().normalize().toFile()
+            }.getOrElse {
+                file.absoluteFile
+            }
+        }
     }
 }

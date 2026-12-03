@@ -22,17 +22,19 @@ import kotlin.math.roundToInt
 internal object SilentDownloadToastDefaults {
     const val CARD_WIDTH_DP = 348
     const val CARD_HEIGHT_DP = 106
-    const val DUPLICATE_CARD_HEIGHT_DP = 136
+    const val DUPLICATE_CARD_HEIGHT_DP = 138
     const val STACK_SPACING_DP = 10
     const val SCREEN_MARGIN_DP = 14
-    const val SLIDE_IN_OFFSET_DP = 24
-    const val SLIDE_OUT_OFFSET_DP = 12
+    const val SLIDE_IN_OFFSET_DP = 120
+    const val SLIDE_OUT_OFFSET_DP = 96
     const val WIN11_CORNER_RADIUS_DP = 8f
 
-    const val ENTER_DURATION_MS = 260
-    const val REPOSITION_DURATION_MS = 200
-    const val EXIT_DURATION_MS = 180
-    const val CLICK_EXIT_DURATION_MS = 120
+    const val ENTER_DURATION_MS = 340
+    const val ENTER_ALPHA_DURATION_MS = 170
+    const val REPOSITION_DURATION_MS = 240
+    const val EXIT_DURATION_MS = 220
+    const val CLICK_EXIT_DURATION_MS = 150
+    const val ANIMATION_FRAME_INTERVAL_MS = 8L
 
     const val DISPLAY_DURATION_MS = 3_000L
     const val HOVER_RESUME_MIN_REMAINING_MS = 700L

@@ -85,10 +85,12 @@ class DownloadManager(
 //        thisLogger().info("adding download")
         val job = dbAddSync.withLock {
             val allDownloads = dlListDb.getAll()
-            val duplicateFinder = DuplicateFilterByPath(File(newItem.folder, newItem.name))
+            val targetFile = File(newItem.folder, newItem.name)
+            val duplicateFinder = DuplicateFilterByPath(targetFile)
             val foundItems = allDownloads.filter(duplicateFinder::isDuplicate)
+            val diskFileExists = targetFile.exists() && targetFile.isFile
             var removedItems = emptyList<IDownloadItem>()
-            if (foundItems.isNotEmpty()) {
+            if (foundItems.isNotEmpty() || diskFileExists) {
                 when (onDuplicateStrategy) {
                     AddNumbered -> {
                         //we do nothing here instead we increment file name after all if necessary
@@ -99,6 +101,10 @@ class DownloadManager(
                             deleteDownload(it.id, { true }, RemovedBy(DuplicateRemoval))
                         }
                         removedItems = foundItems
+                        // 当原任务已被删除但磁盘上仍保留同名文件时，必须同步删除磁盘旧文件才能真正覆盖
+                        if (targetFile.exists() && targetFile.isFile) {
+                            targetFile.delete()
+                        }
                     }
 
                     Abort -> {
@@ -108,13 +114,12 @@ class DownloadManager(
             }
 
             val name = FileNameUtil.numberedIfExists(
-                File(newItem.folder, newItem.name)
+                targetFile
             ).first { candidateNewFile ->
+                val candidateDuplicateFinder = DuplicateFilterByPath(candidateNewFile)
                 val withSameDestination = allDownloads
                     .filter { it !in removedItems }
-                    .find {
-                        it.name == candidateNewFile.name && it.folder == candidateNewFile.parent
-                    }
+                    .find(candidateDuplicateFinder::isDuplicate)
                 withSameDestination == null
             }.name
 

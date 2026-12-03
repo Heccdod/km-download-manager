@@ -172,6 +172,14 @@ fun AddDownloadPage(
                             }
                         }
 
+                        CanAddResult.FileAlreadyExistsOnDisk -> {
+                            if (onDuplicateStrategy == null) {
+                                myStringResource(Res.string.file_name_already_exists)
+                            } else {
+                                null
+                            }
+                        }
+
                         CanAddResult.InvalidFileName -> myStringResource(Res.string.invalid_file_name)
                         else -> null
                     }.takeIf { name.isNotEmpty() }
@@ -217,6 +225,8 @@ private fun ShowSolutionsOnDuplicateDownload(component: BaseAddSingleDownloadCom
         component.showSolutionsOnDuplicateDownloadUi = false
     }
     val onDuplicateStrategy by component.onDuplicateStrategy.collectAsState()
+    val canAddResult by component.canAddResult.collectAsState()
+    val hasExistingDownloadItem = canAddResult is CanAddResult.DownloadAlreadyExists
     BaseOptionDialog(
         onCloseRequest = close,
         state = state,
@@ -296,21 +306,23 @@ private fun ShowSolutionsOnDuplicateDownload(component: BaseAddSingleDownloadCom
                                 component.setOnDuplicateStrategy(OnDuplicateStrategy.OverrideDownload)
                                 close()
                             }
-                            OnDuplicateStrategySolutionItem(
-                                isSelected = null,
-                                title = myStringResource(Res.string.download_strategy_update_download_link),
-                                description = myStringResource(Res.string.download_strategy_update_download_link_description),
-                            ) {
-                                component.updateDownloadCredentialsOfOriginalDownload()
-                                close()
-                            }
-                            OnDuplicateStrategySolutionItem(
-                                isSelected = null,
-                                title = myStringResource(Res.string.download_strategy_show_downloaded_file),
-                                description = myStringResource(Res.string.download_strategy_show_downloaded_file_description),
-                            ) {
-                                component.openDownloadFileForCurrentLink()
-                                close()
+                            if (hasExistingDownloadItem) {
+                                OnDuplicateStrategySolutionItem(
+                                    isSelected = null,
+                                    title = myStringResource(Res.string.download_strategy_update_download_link),
+                                    description = myStringResource(Res.string.download_strategy_update_download_link_description),
+                                ) {
+                                    component.updateDownloadCredentialsOfOriginalDownload()
+                                    close()
+                                }
+                                OnDuplicateStrategySolutionItem(
+                                    isSelected = null,
+                                    title = myStringResource(Res.string.download_strategy_show_downloaded_file),
+                                    description = myStringResource(Res.string.download_strategy_show_downloaded_file_description),
+                                ) {
+                                    component.openDownloadFileForCurrentLink()
+                                    close()
+                                }
                             }
                         }
                     }
@@ -445,7 +457,9 @@ private fun MainActionButtons(component: BaseAddSingleDownloadComponent) {
     Row {
         val onDuplicateStrategy by component.onDuplicateStrategy.collectAsState()
         val canAddResult by component.canAddResult.collectAsState()
-        if (canAddResult is CanAddResult.DownloadAlreadyExists && onDuplicateStrategy == null) {
+        val isDuplicateResult = canAddResult is CanAddResult.DownloadAlreadyExists ||
+            canAddResult is CanAddResult.FileAlreadyExistsOnDisk
+        if (isDuplicateResult && onDuplicateStrategy == null) {
             ActionButton(
                 text = myStringResource(Res.string.show_solutions),
                 modifier = Modifier,

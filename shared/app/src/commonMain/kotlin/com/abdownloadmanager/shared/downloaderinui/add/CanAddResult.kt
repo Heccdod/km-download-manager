@@ -2,6 +2,7 @@ package com.abdownloadmanager.shared.downloaderinui.add
 
 sealed interface CanAddResult {
     data class DownloadAlreadyExists(val itemId: Long) : CanAddResult
+    data object FileAlreadyExistsOnDisk : CanAddResult
     data object InvalidFileName : CanAddResult
     data object CantWriteInThisFolder : CanAddResult
 

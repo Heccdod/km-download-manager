@@ -1,10 +1,5 @@
 package com.abdownloadmanager.desktop.pages.toast
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,13 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,12 +66,12 @@ import ir.amirab.util.desktop.PlatformAppActivator
 import ir.amirab.util.platform.Platform
 import ir.amirab.util.platform.isWindows
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.awt.GraphicsEnvironment
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import javax.swing.RootPaneContainer
-import kotlin.math.roundToInt
-
-private val ToastEnterEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 @Composable
 fun SilentDownloadToastWindow(appComponent: AppComponent) {
@@ -148,16 +143,16 @@ private fun SingleSilentDownloadToastWindow(
     onDismiss: () -> Unit,
 ) {
     val isWindows = remember { Platform.isWindows() }
-    val coroutineScope = rememberCoroutineScope()
 
     val windowState = rememberWindowState(
         position = WindowPosition(placement.initialX.dp, placement.targetY.dp),
         size = DpSize(placement.width.dp, placement.height.dp),
     )
 
-    val appearProgress = remember(toast.toastId) { Animatable(0f) }
-    val animatedY = remember(toast.toastId) { Animatable(placement.targetY.toFloat()) }
-    var exitMode by remember(toast.toastId) { mutableStateOf(ToastExitMode.None) }
+    // Windows 上初始 visible=false，待 addNotify() 创建 HWND 并完成圆角与 LWA_ALPHA=0 后再显示，彻底杜绝首帧不透明闪现
+    var isWindowVisible by remember(toast.toastId) { mutableStateOf(!isWindows) }
+    // 将退场状态保留为 State 对象传入子组件内部读取，避免点击/退场时触发外层 Window 重组引发位置回写微抖
+    val isExitingState = remember(toast.toastId) { mutableStateOf(false) }
 
     val latestPlacement by rememberUpdatedState(placement)
     val latestOnOpenDownload by rememberUpdatedState(onOpenDownload)
@@ -174,11 +169,12 @@ private fun SingleSilentDownloadToastWindow(
     // 在 Windows 上关闭 transparent 以彻底规避 OpenGL 无法 per-pixel alpha 混合造成的纯黑边框与黑角
     Window(
         onCloseRequest = {
-            if (exitMode == ToastExitMode.None) {
+            if (!isExitingState.value) {
                 latestOnDismiss()
             }
         },
         state = windowState,
+        visible = isWindowVisible,
         decoration = WindowDecoration.Undecorated(),
         transparent = !isWindows,
         resizable = false,
@@ -186,48 +182,29 @@ private fun SingleSilentDownloadToastWindow(
         alwaysOnTop = true,
     ) {
         val surfaceAwtColor = myColors.surface.toAwtColor()
-
-        // 统一将当前动画进度与纵坐标同步到原生 AWT Window，避免 X/Y 两个协程互相覆盖位置
-        fun syncWindowTransform() {
-            val currentPlacement = latestPlacement
-            val progress = appearProgress.value.coerceIn(0f, 1f)
-            val currentX = calculateAnimatedToastX(
-                targetX = currentPlacement.targetX,
-                progress = progress,
-                exitMode = exitMode,
-                slideInOffset = currentPlacement.slideInOffset,
-                slideOutOffset = currentPlacement.slideOutOffset,
+        val animator = remember(toast.toastId, window, isWindows) {
+            val driver: ToastWindowDriver = if (isWindows) {
+                WindowsDwmToastWindowDriver(window)
+            } else {
+                AwtFallbackToastWindowDriver(window)
+            }
+            ToastWindowAnimator(
+                initialPlacement = latestPlacement,
+                driver = driver,
             )
-            val currentY = animatedY.value.roundToInt()
-            if (window.x != currentX || window.y != currentY) {
-                window.setLocation(currentX, currentY)
-            }
-            if (window.isUndecorated) {
-                runCatching { window.opacity = progress }
-            }
         }
 
         fun startExit(
-            mode: ToastExitMode,
             durationMs: Int,
             invokeOpenFirst: Boolean = false,
             duplicateAction: DuplicateDownloadAction? = null,
         ) {
-            if (exitMode != ToastExitMode.None) return
-            exitMode = mode
+            if (isExitingState.value) return
+            isExitingState.value = true
             if (invokeOpenFirst) {
                 latestOnOpenDownload()
             }
-            coroutineScope.launch {
-                appearProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = durationMs,
-                        easing = FastOutLinearInEasing,
-                    ),
-                ) {
-                    syncWindowTransform()
-                }
+            animator.startExit(durationMs = durationMs) {
                 if (duplicateAction != null) {
                     latestOnDuplicateDecision(duplicateAction)
                 } else {
@@ -236,24 +213,61 @@ private fun SingleSilentDownloadToastWindow(
             }
         }
 
-        // 防首帧闪屏 + Windows 11 原生 DWM 圆角（Win10 自动回退 RoundRectangle2D）
-        DisposableEffect(window, isWindows) {
-            if (window.isUndecorated) {
-                runCatching { window.opacity = 0f }
-            }
+        // 防首帧闪屏 + Windows 11 原生 DWM 圆角（Win10 自动回退 RoundRectangle2D）+ 120Hz DWM 进场驱动
+        DisposableEffect(window, isWindows, animator) {
             if (isWindows) {
                 runCatching {
                     window.background = surfaceAwtColor
                     (window as? RootPaneContainer)?.contentPane?.background = surfaceAwtColor
+                    // 先在隐藏态创建原生 HWND，随后立即应用圆角与 LWA_ALPHA=0，再切换 visible=true，确保首帧 0 闪现
+                    if (!window.isDisplayable) {
+                        window.addNotify()
+                    }
                 }
             }
-            syncWindowTransform()
             val disposeDecoration = if (isWindows) {
                 installWindowsToastCornerDecoration(window)
             } else {
                 {}
             }
+
+            fun beginEntranceWhenReady() {
+                if (window.isDisplayable) {
+                    animator.applyHiddenInitialState()
+                    if (!isWindowVisible) {
+                        isWindowVisible = true
+                    }
+                    if (window.isVisible) {
+                        animator.startEntranceIfNeeded()
+                    }
+                }
+            }
+
+            val lifecycleComponentListener = object : ComponentAdapter() {
+                override fun componentShown(e: ComponentEvent?) {
+                    animator.startEntranceIfNeeded()
+                }
+            }
+            val lifecycleWindowListener = object : WindowAdapter() {
+                override fun windowOpened(e: WindowEvent?) {
+                    animator.startEntranceIfNeeded()
+                }
+            }
+
+            window.addComponentListener(lifecycleComponentListener)
+            window.addWindowListener(lifecycleWindowListener)
+            // 已拿到原生句柄：先隐藏态置 WS_EX_LAYERED + LWA_ALPHA=0 + 右偏物理坐标，再显示并启动 120Hz 进场滑入
+            if (window.isDisplayable) {
+                beginEntranceWhenReady()
+            } else if (!isWindowVisible) {
+                // 极端环境下 addNotify 未就绪时的安全兜底，确保窗口可见后由 componentShown 启动进场
+                isWindowVisible = true
+            }
+
             onDispose {
+                window.removeComponentListener(lifecycleComponentListener)
+                window.removeWindowListener(lifecycleWindowListener)
+                animator.dispose()
                 disposeDecoration()
             }
         }
@@ -268,38 +282,14 @@ private fun SingleSilentDownloadToastWindow(
             }
         }
 
-        // 丝滑进场动画：260ms 淡入并从右侧轻滑入位
-        LaunchedEffect(toast.toastId, window) {
-            syncWindowTransform()
-            appearProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = SilentDownloadToastDefaults.ENTER_DURATION_MS,
-                    easing = ToastEnterEasing,
-                ),
-            ) {
-                syncWindowTransform()
-            }
-        }
-
-        // 堆叠补位平滑移动：下方卡片消失或新排布变化时 200ms 缓动滑落
-        LaunchedEffect(placement.targetY, window) {
-            if (animatedY.targetValue != placement.targetY.toFloat()) {
-                animatedY.animateTo(
-                    targetValue = placement.targetY.toFloat(),
-                    animationSpec = tween(
-                        durationMillis = SilentDownloadToastDefaults.REPOSITION_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
-                ) {
-                    syncWindowTransform()
-                }
-            }
+        // 堆叠补位平滑移动：下方卡片消失或排布变化时经同一 120Hz DWM 管线 240ms 丝滑滑落
+        LaunchedEffect(placement.targetY, animator) {
+            animator.animateToY(placement.targetY)
         }
 
         // 工作区横向变化时保持右对齐
-        LaunchedEffect(placement.targetX, window) {
-            syncWindowTransform()
+        LaunchedEffect(placement.targetX, placement.slideInOffset, placement.slideOutOffset, animator) {
+            animator.updateHorizontalPlacement(placement)
         }
 
         UiScaledContent {
@@ -307,11 +297,10 @@ private fun SingleSilentDownloadToastWindow(
                 toast = toast,
                 isWindows = isWindows,
                 uiScale = uiScale,
-                isExiting = exitMode != ToastExitMode.None,
+                isExitingState = isExitingState,
                 onClick = {
                     if (!toast.isPersistent) {
                         startExit(
-                            mode = ToastExitMode.Click,
                             durationMs = SilentDownloadToastDefaults.CLICK_EXIT_DURATION_MS,
                             invokeOpenFirst = true,
                         )
@@ -319,14 +308,12 @@ private fun SingleSilentDownloadToastWindow(
                 },
                 onDuplicateDecision = { action ->
                     startExit(
-                        mode = ToastExitMode.Click,
                         durationMs = SilentDownloadToastDefaults.CLICK_EXIT_DURATION_MS,
                         duplicateAction = action,
                     )
                 },
                 onDismiss = {
                     startExit(
-                        mode = ToastExitMode.Dismiss,
                         durationMs = SilentDownloadToastDefaults.EXIT_DURATION_MS,
                     )
                 },
@@ -335,16 +322,23 @@ private fun SingleSilentDownloadToastWindow(
     }
 }
 
+private enum class DuplicateButtonStyle {
+    Primary,
+    Secondary,
+    Outlined,
+}
+
 @Composable
 private fun SilentDownloadToastCard(
     toast: SilentDownloadToastItem,
     isWindows: Boolean,
     uiScale: Float,
-    isExiting: Boolean,
+    isExitingState: State<Boolean>,
     onClick: () -> Unit,
     onDuplicateDecision: (DuplicateDownloadAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isExiting by isExitingState
     val cardInteractionSource = remember { MutableInteractionSource() }
     val closeInteractionSource = remember { MutableInteractionSource() }
     val isCardHovered by cardInteractionSource.collectIsHoveredAsState()
@@ -436,7 +430,7 @@ private fun SilentDownloadToastCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 10.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -510,9 +504,14 @@ private fun SilentDownloadToastCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val secondaryText = if (isDuplicatePrompt && !toast.saveFolder.isNullOrBlank()) {
+                    "${myStringResource(Res.string.location)}: ${toast.saveFolder}"
+                } else {
+                    "${myStringResource(Res.string.silent_download_toast_url_label)}: ${toast.downloadUrl}"
+                }
                 WithContentAlpha(0.72f) {
                     Text(
-                        text = "${myStringResource(Res.string.silent_download_toast_url_label)}: ${toast.downloadUrl}",
+                        text = secondaryText,
                         fontSize = myTextSizes.xs,
                         color = myColors.onSurface,
                         maxLines = 1,
@@ -529,21 +528,21 @@ private fun SilentDownloadToastCard(
                 ) {
                     DuplicateToastActionButton(
                         text = myStringResource(Res.string.duplicate_download_action_overwrite),
-                        emphasized = true,
+                        style = DuplicateButtonStyle.Primary,
                         modifier = Modifier.weight(1f),
                         onClick = { onDuplicateDecision(DuplicateDownloadAction.Overwrite) },
                     )
                     DuplicateToastActionButton(
-                        text = myStringResource(Res.string.duplicate_download_action_skip),
-                        emphasized = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onDuplicateDecision(DuplicateDownloadAction.Skip) },
-                    )
-                    DuplicateToastActionButton(
                         text = myStringResource(Res.string.duplicate_download_action_new_file),
-                        emphasized = false,
+                        style = DuplicateButtonStyle.Secondary,
                         modifier = Modifier.weight(1f),
                         onClick = { onDuplicateDecision(DuplicateDownloadAction.AddNumbered) },
+                    )
+                    DuplicateToastActionButton(
+                        text = myStringResource(Res.string.duplicate_download_action_skip),
+                        style = DuplicateButtonStyle.Outlined,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDuplicateDecision(DuplicateDownloadAction.Skip) },
                     )
                 }
             } else {
@@ -588,25 +587,38 @@ private fun SilentDownloadToastCard(
 @Composable
 private fun DuplicateToastActionButton(
     text: String,
-    emphasized: Boolean,
+    style: DuplicateButtonStyle,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val buttonShape = RoundedCornerShape(6.dp)
-    val bgColor = when {
-        emphasized && isHovered -> myColors.primary / 0.9f
-        emphasized -> myColors.primary
-        isHovered -> myColors.onSurface / 0.14f
-        else -> myColors.onSurface / 0.08f
+    val bgColor = when (style) {
+        DuplicateButtonStyle.Primary -> if (isHovered) myColors.primary / 0.88f else myColors.primary
+        DuplicateButtonStyle.Secondary -> if (isHovered) myColors.onSurface / 0.16f else myColors.onSurface / 0.10f
+        DuplicateButtonStyle.Outlined -> if (isHovered) myColors.onSurface / 0.08f else Color.Transparent
     }
-    val textColor = if (emphasized) myColors.onPrimary else myColors.onSurface
+    val textColor = when (style) {
+        DuplicateButtonStyle.Primary -> myColors.onPrimary
+        DuplicateButtonStyle.Secondary -> myColors.onSurface
+        DuplicateButtonStyle.Outlined -> if (isHovered) myColors.onSurface else myColors.onSurface / 0.82f
+    }
+    val borderModifier = if (style == DuplicateButtonStyle.Outlined) {
+        Modifier.border(
+            width = 1.dp,
+            color = if (isHovered) myColors.onSurface / 0.35f else myColors.onSurface / 0.20f,
+            shape = buttonShape,
+        )
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
-            .height(26.dp)
+            .height(28.dp)
             .clip(buttonShape)
             .background(bgColor, buttonShape)
+            .then(borderModifier)
             .hoverable(interactionSource)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
@@ -619,7 +631,7 @@ private fun DuplicateToastActionButton(
         Text(
             text = text,
             fontSize = myTextSizes.xs,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (style == DuplicateButtonStyle.Primary) FontWeight.SemiBold else FontWeight.Medium,
             color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

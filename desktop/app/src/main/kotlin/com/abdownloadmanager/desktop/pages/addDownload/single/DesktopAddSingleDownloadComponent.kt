@@ -48,7 +48,7 @@ class DesktopAddSingleDownloadComponent(
     initialCredentials: AddDownloadCredentialsInUiProps,
     downloadErrorDialogManager: DownloadErrorDialogManager,
     private val categoryDialogManager: CategoryDialogManager,
-    onSilentDuplicateDetected: ((fileName: String, downloadUrl: String, onDecision: (DuplicateDownloadAction) -> Unit) -> Unit)? = null,
+    onSilentDuplicateDetected: ((fileName: String, downloadUrl: String, saveFolder: String, onDecision: (DuplicateDownloadAction) -> Unit) -> Unit)? = null,
     onSilentDuplicateDisposed: (() -> Unit)? = null,
 ) : BaseAddSingleDownloadComponent(
     ctx = ctx,
