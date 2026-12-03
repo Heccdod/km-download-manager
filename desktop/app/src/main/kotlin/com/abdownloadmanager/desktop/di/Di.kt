@@ -21,6 +21,7 @@ import com.abdownloadmanager.desktop.integration.IntegrationHandlerImp
 import com.abdownloadmanager.desktop.integration.SiteSyncBridge
 import com.abdownloadmanager.desktop.pages.category.DesktopCategoryDialogManager
 import com.abdownloadmanager.desktop.pages.scheduler.ItemScheduleManager
+import com.abdownloadmanager.desktop.pages.toast.WindowsNativeToastService
 import com.abdownloadmanager.desktop.util.ClipboardMonitorService
 import com.abdownloadmanager.desktop.pages.appearance.DesktopAppearanceManager
 import com.abdownloadmanager.desktop.pages.appearance.JsonFileAppearanceCustomizationPersistence
@@ -856,6 +857,12 @@ val appModule = module {
         PerHostSiteSettingsResolver(get())
     }
     single { NotificationManager() }
+    single {
+        WindowsNativeToastService(
+            dataDir = AppInfo.dataDir,
+            installationFolder = AppInfo.installationFolder,
+        )
+    }
 
     single {
         val definedPaths = get<DesktopDefinedPaths>()

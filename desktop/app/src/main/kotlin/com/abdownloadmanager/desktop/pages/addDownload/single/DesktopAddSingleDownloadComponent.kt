@@ -6,6 +6,7 @@ import com.abdownloadmanager.shared.pagemanager.DownloadErrorDialogManager
 import com.abdownloadmanager.shared.pages.adddownload.AddDownloadCredentialsInUiProps
 import com.abdownloadmanager.shared.pages.adddownload.ImportOptions
 import com.abdownloadmanager.shared.pages.adddownload.single.BaseAddSingleDownloadComponent
+import com.abdownloadmanager.shared.pages.adddownload.single.DuplicateDownloadAction
 import com.abdownloadmanager.shared.pages.adddownload.single.OnRequestAddSingleItem
 import com.abdownloadmanager.shared.pages.adddownload.single.OnRequestDownloadSingleItem
 import com.abdownloadmanager.shared.repository.BaseAppRepository
@@ -47,6 +48,8 @@ class DesktopAddSingleDownloadComponent(
     initialCredentials: AddDownloadCredentialsInUiProps,
     downloadErrorDialogManager: DownloadErrorDialogManager,
     private val categoryDialogManager: CategoryDialogManager,
+    onSilentDuplicateDetected: ((fileName: String, downloadUrl: String, onDecision: (DuplicateDownloadAction) -> Unit) -> Unit)? = null,
+    onSilentDuplicateDisposed: (() -> Unit)? = null,
 ) : BaseAddSingleDownloadComponent(
     ctx = ctx,
     onRequestClose = onRequestClose,
@@ -70,6 +73,8 @@ class DesktopAddSingleDownloadComponent(
     appScope = appScope,
     appRepository = appRepository,
     perHostSettingsManager = perHostSettingsManager,
+    onSilentDuplicateDetected = onSilentDuplicateDetected,
+    onSilentDuplicateDisposed = onSilentDuplicateDisposed,
 ) {
     override fun getCategoryPageManager(): CategoryDialogManager {
         return categoryDialogManager

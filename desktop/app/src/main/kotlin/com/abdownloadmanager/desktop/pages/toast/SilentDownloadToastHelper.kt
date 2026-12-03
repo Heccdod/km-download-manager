@@ -1,5 +1,6 @@
 package com.abdownloadmanager.desktop.pages.toast
 
+import com.abdownloadmanager.desktop.SilentDownloadToastItem
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.ptr.IntByReference
@@ -21,6 +22,7 @@ import kotlin.math.roundToInt
 internal object SilentDownloadToastDefaults {
     const val CARD_WIDTH_DP = 348
     const val CARD_HEIGHT_DP = 106
+    const val DUPLICATE_CARD_HEIGHT_DP = 136
     const val STACK_SPACING_DP = 10
     const val SCREEN_MARGIN_DP = 14
     const val SLIDE_IN_OFFSET_DP = 24
@@ -67,6 +69,40 @@ internal enum class ToastExitMode {
     Click,
 }
 
+internal data class ToastQueueEnqueueResult(
+    val retained: List<SilentDownloadToastItem>,
+    val evicted: List<SilentDownloadToastItem>,
+)
+
+/**
+ * 向自绘回退通知队列追加卡片并控制最大容量（默认 4 张）：
+ * 优先淘汰最旧的非定时常驻普通通知（!isPersistent），保护常驻重名选择卡片不被挤掉；
+ * 仅当常驻卡片自身数量超出上限时，才淘汰最旧的常驻卡并在 evicted 中返回以便调用方清理并触发 Skip。
+ */
+internal fun enqueueToastWithCapacity(
+    current: List<SilentDownloadToastItem>,
+    incoming: SilentDownloadToastItem,
+    maxSize: Int = 4,
+): ToastQueueEnqueueResult {
+    val safeMax = maxSize.coerceAtLeast(1)
+    val base = if (incoming.duplicateDialogId != null) {
+        current.filterNot { it.duplicateDialogId == incoming.duplicateDialogId }
+    } else {
+        current
+    }
+    val combined = (base + incoming).toMutableList()
+    val evicted = mutableListOf<SilentDownloadToastItem>()
+    while (combined.size > safeMax) {
+        val nonPersistentIdx = combined.indexOfFirst { !it.isPersistent }
+        val removeIdx = if (nonPersistentIdx >= 0) nonPersistentIdx else 0
+        evicted += combined.removeAt(removeIdx)
+    }
+    return ToastQueueEnqueueResult(
+        retained = combined,
+        evicted = evicted,
+    )
+}
+
 /**
  * 计算单张提示卡在屏幕工作区右下角的目标几何位置（单位：AWT 逻辑像素）。
  * [stackIndexFromBottom] 为 0 表示最底部卡片，向上递增堆叠。
@@ -97,6 +133,38 @@ internal fun calculateToastWindowPlacement(
         slideInOffset = slideInOffset,
         slideOutOffset = slideOutOffset,
     )
+}
+
+/**
+ * 为支持不同高度（如普通通知与常驻重名三按钮通知）的卡片列表计算从底向上的堆叠位置。
+ */
+internal fun calculateToastStackPlacements(
+    workArea: WorkAreaBounds,
+    cardHeightsDp: List<Int>,
+    uiScale: Float,
+): List<ToastWindowPlacement> {
+    if (cardHeightsDp.isEmpty()) return emptyList()
+    val cardWidth = SilentDownloadToastDefaults.CARD_WIDTH_DP.applyUiScale(uiScale)
+    val spacing = SilentDownloadToastDefaults.STACK_SPACING_DP.applyUiScale(uiScale)
+    val margin = SilentDownloadToastDefaults.SCREEN_MARGIN_DP.applyUiScale(uiScale)
+    val slideInOffset = SilentDownloadToastDefaults.SLIDE_IN_OFFSET_DP.applyUiScale(uiScale)
+    val slideOutOffset = SilentDownloadToastDefaults.SLIDE_OUT_OFFSET_DP.applyUiScale(uiScale)
+    val targetX = (workArea.x + workArea.width - cardWidth - margin).coerceAtLeast(workArea.x)
+
+    var bottomEdgeY = workArea.y + workArea.height - margin
+    return cardHeightsDp.map { heightDp ->
+        val cardHeight = heightDp.applyUiScale(uiScale)
+        val targetY = (bottomEdgeY - cardHeight).coerceAtLeast(workArea.y)
+        bottomEdgeY = targetY - spacing
+        ToastWindowPlacement(
+            width = cardWidth,
+            height = cardHeight,
+            targetX = targetX,
+            targetY = targetY,
+            slideInOffset = slideInOffset,
+            slideOutOffset = slideOutOffset,
+        )
+    }
 }
 
 /**

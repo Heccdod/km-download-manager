@@ -27,6 +27,7 @@ import com.abdownloadmanager.shared.util.mvi.supportEffects
 import com.abdownloadmanager.shared.util.perhostsettings.PerHostSettingsManager
 import com.abdownloadmanager.shared.util.perhostsettings.getSettingsForURL
 import com.arkivanov.decompose.ComponentContext
+import com.arkivanov.essenty.lifecycle.doOnDestroy
 import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.downloaditem.DownloadJobExtraConfig
 import ir.amirab.downloader.downloaditem.DownloadStatus
@@ -45,8 +46,18 @@ import ir.amirab.util.toSingleLine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.selects.select
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+/**
+ * 静默/提示模式下检测到文件已存在下载任务时，用户的交互决策。
+ */
+enum class DuplicateDownloadAction {
+    Overwrite,
+    Skip,
+    AddNumbered,
+}
 
 abstract class BaseAddSingleDownloadComponent(
     ctx: ComponentContext,
@@ -71,6 +82,8 @@ abstract class BaseAddSingleDownloadComponent(
     id: String,
     downloaderInUi: DownloaderInUi<IDownloadCredentials, *, *, *, *, *, *, *, *, *>,
     initialCredentials: AddDownloadCredentialsInUiProps,
+    private val onSilentDuplicateDetected: ((fileName: String, downloadUrl: String, onDecision: (DuplicateDownloadAction) -> Unit) -> Unit)? = null,
+    private val onSilentDuplicateDisposed: (() -> Unit)? = null,
 ) : AddDownloadComponent(
     ctx = ctx,
     id = id,
@@ -427,10 +440,48 @@ abstract class BaseAddSingleDownloadComponent(
         onRequestAddCategory()
     }
 
+    private val _awaitingSilentDuplicateDecision = MutableStateFlow(false)
+    val awaitingSilentDuplicateDecision: StateFlow<Boolean> = _awaitingSilentDuplicateDecision.asStateFlow()
+    private val silentDuplicateDecisionConsumed = AtomicBoolean(false)
+    private var silentDuplicateDecisionDispatcher: ((DuplicateDownloadAction) -> Unit)? = null
+
     init {
+        lifecycle.doOnDestroy {
+            if (_awaitingSilentDuplicateDecision.compareAndSet(true, false)) {
+                silentDuplicateDecisionConsumed.set(true)
+                onSilentDuplicateDisposed?.invoke()
+            }
+        }
         importOptions.silentImport?.let {
             handleSilentImport(it)
         }
+    }
+
+    /**
+     * 同链接在等待重名决策期间再次触发时，重新提醒用户而不是拉起主窗口。
+     */
+    fun repromptSilentDuplicateIfWaiting(): Boolean {
+        if (!_awaitingSilentDuplicateDecision.value || silentDuplicateDecisionConsumed.get()) {
+            return false
+        }
+        val promptHandler = onSilentDuplicateDetected ?: return false
+        val dispatcher = silentDuplicateDecisionDispatcher ?: return false
+        promptHandler(name.value, credentials.value.link, dispatcher)
+        return true
+    }
+
+    private fun executeSilentImportAction(silentImport: SilentImportOptions) {
+        if (silentImport.silentDownload) {
+            onRequestDownload()
+        } else {
+            selectQueueComponent.fastConfirm()
+        }
+    }
+
+    private enum class SilentImportWaitOutcome {
+        AutoAdded,
+        DuplicateExists,
+        NeedUserDialog,
     }
 
     fun handleSilentImport(silentImport: SilentImportOptions) {
@@ -446,21 +497,17 @@ abstract class BaseAddSingleDownloadComponent(
                 onRequestClose()
                 return@launch
             }
-            val failAutoAdd = async {
+            val autoAddDeferred = async {
                 try {
                     // although we don't need timeout, but I add this timeout here maybe there is a bug
                     // and I don't want this coroutine to be halted infinitely
                     withTimeout(10.seconds) {
                         canAddToDownloads.first { it }
-                        if (silentImport.silentDownload) {
-                            onRequestDownload()
-                        } else {
-                            selectQueueComponent.fastConfirm()
-                        }
+                        executeSilentImportAction(silentImport)
                     }
-                    false
+                    SilentImportWaitOutcome.AutoAdded
                 } catch (_: Exception) {
-                    true
+                    SilentImportWaitOutcome.NeedUserDialog
                 }
             }
 
@@ -470,52 +517,94 @@ abstract class BaseAddSingleDownloadComponent(
                     val startTime = System.currentTimeMillis()
                     for (i in channel) {
                         when (i) {
-                            is CanAddResult.DownloadAlreadyExists,
+                            is CanAddResult.DownloadAlreadyExists -> {
+                                return@async SilentImportWaitOutcome.DuplicateExists
+                            }
+
                             CanAddResult.CantWriteInThisFolder -> {
-                                return@async true
+                                return@async SilentImportWaitOutcome.NeedUserDialog
                             }
 
                             CanAddResult.InvalidUrl,
                             CanAddResult.InvalidFileName -> {
                                 // we may get invalid filename/invalid url at the beginning! because the name is empty
                                 if (System.currentTimeMillis() - startTime >= 1000) {
-                                    return@async true
+                                    return@async SilentImportWaitOutcome.NeedUserDialog
                                 }
                             }
 
                             CanAddResult.CanAdd -> {
-                                // we must not break here because it cancels [failAutoAdd]
-                                // instead we wait for [failAutoAdd] to be finished and we will be cancelled automatically after select is done!
+                                // we must not break here because it cancels [autoAddDeferred]
+                                // instead we wait for [autoAddDeferred] to be finished and we will be cancelled automatically after select is done!
                             }
 
                             null -> {}
                         }
                     }
-                    return@async true
+                    return@async SilentImportWaitOutcome.NeedUserDialog
                 } finally {
                     channel.cancel()
                 }
             }
-            val failedToAutoAdd = try {
+            val outcome = try {
                 select {
-                    failAutoAdd.onAwait { failed ->
-                        failed
+                    autoAddDeferred.onAwait { result ->
+                        result
                     }
-                    errorDuringWait.onAwait { errorDuringWait ->
-                        errorDuringWait
+                    errorDuringWait.onAwait { result ->
+                        result
                     }
                 }
             } catch (_: Exception) {
-                true
+                SilentImportWaitOutcome.NeedUserDialog
             } finally {
                 runCatching {
-                    failAutoAdd.cancelAndJoin()
+                    autoAddDeferred.cancelAndJoin()
                     errorDuringWait.cancelAndJoin()
                 }
             }
-            if (failedToAutoAdd) {
-                // needs adjustments by user!
-                _shouldShowWindow.value = true
+            when (outcome) {
+                SilentImportWaitOutcome.AutoAdded -> {
+                    // 已静默入队或开始下载，无需额外界面
+                }
+
+                SilentImportWaitOutcome.DuplicateExists -> {
+                    val duplicateHandler = onSilentDuplicateDetected
+                    if (duplicateHandler == null) {
+                        _shouldShowWindow.value = true
+                    } else {
+                        _awaitingSilentDuplicateDecision.value = true
+                        val dispatcher: (DuplicateDownloadAction) -> Unit = { action ->
+                            if (silentDuplicateDecisionConsumed.compareAndSet(false, true)) {
+                                _awaitingSilentDuplicateDecision.value = false
+                                scope.launch {
+                                    when (action) {
+                                        DuplicateDownloadAction.Overwrite -> {
+                                            setOnDuplicateStrategy(OnDuplicateStrategy.OverrideDownload)
+                                            executeSilentImportAction(silentImport)
+                                        }
+
+                                        DuplicateDownloadAction.AddNumbered -> {
+                                            setOnDuplicateStrategy(OnDuplicateStrategy.AddNumbered)
+                                            executeSilentImportAction(silentImport)
+                                        }
+
+                                        DuplicateDownloadAction.Skip -> {
+                                            onRequestClose()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        silentDuplicateDecisionDispatcher = dispatcher
+                        duplicateHandler.invoke(name.value, credentials.value.link, dispatcher)
+                    }
+                }
+
+                SilentImportWaitOutcome.NeedUserDialog -> {
+                    // needs adjustments by user!
+                    _shouldShowWindow.value = true
+                }
             }
         }
     }

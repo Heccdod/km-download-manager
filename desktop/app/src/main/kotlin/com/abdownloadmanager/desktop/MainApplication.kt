@@ -7,6 +7,7 @@ import com.abdownloadmanager.desktop.utils.GlobalAppExceptionHandler
 import com.abdownloadmanager.desktop.integration.SiteSyncBridge
 import com.abdownloadmanager.desktop.nativemessaging.NativeMessaging
 import com.abdownloadmanager.desktop.pages.scheduler.ItemScheduleManager
+import com.abdownloadmanager.desktop.pages.toast.WindowsNativeToastService
 import com.abdownloadmanager.desktop.util.ClipboardMonitorService
 import com.abdownloadmanager.desktop.utils.renderapi.CustomRenderApi
 import com.abdownloadmanager.desktop.utils.singleInstance.SingleInstanceInitialized
@@ -37,6 +38,7 @@ class MainApplication : AutoCloseable,
     private val itemScheduleManager: ItemScheduleManager by inject()
     private val siteSyncBridge: SiteSyncBridge by inject()
     private val clipboardMonitorService: ClipboardMonitorService by inject()
+    private val windowsNativeToastService: WindowsNativeToastService by inject()
 
     private val browserNativeMessaging: NativeMessaging by inject()
     fun start(
@@ -56,12 +58,13 @@ class MainApplication : AutoCloseable,
                 downloadSystem.boot()
                 itemScheduleManager.boot()
                 keepAwakeManager.boot()
-                // 非关键后台外设/同步/剪贴板/NativeMessaging 注册移至后台 IO 线程并行初始化，缩短首帧阻塞
+                // 非关键后台外设/同步/剪贴板/NativeMessaging/原生通知桥接移至后台 IO 线程并行初始化，缩短首帧阻塞
                 applicationScope.launch(Dispatchers.IO) {
                     runCatching { siteSyncBridge.boot() }
                     runCatching { clipboardMonitorService.boot() }
                     runCatching { previousVersion.boot() }
                     runCatching { browserNativeMessaging.boot() }
+                    runCatching { windowsNativeToastService.warmUp() }
                 }
                 Ui.boot(appArguments)
                 // at this point the single instance is fully functional
@@ -77,6 +80,6 @@ class MainApplication : AutoCloseable,
     }
 
     override fun close() {
-        //nothing yet!
+        runCatching { windowsNativeToastService.dispose() }
     }
 }

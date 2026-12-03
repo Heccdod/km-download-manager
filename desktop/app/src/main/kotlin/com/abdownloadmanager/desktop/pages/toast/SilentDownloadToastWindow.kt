@@ -55,6 +55,7 @@ import com.abdownloadmanager.desktop.AppComponent
 import com.abdownloadmanager.desktop.DownloadToastKind
 import com.abdownloadmanager.desktop.SilentDownloadToastItem
 import com.abdownloadmanager.resources.Res
+import com.abdownloadmanager.shared.pages.adddownload.single.DuplicateDownloadAction
 import com.abdownloadmanager.shared.ui.widget.Text
 import com.abdownloadmanager.shared.util.div
 import com.abdownloadmanager.shared.util.ui.WithContentAlpha
@@ -93,26 +94,44 @@ fun SilentDownloadToastWindow(appComponent: AppComponent) {
         )
     }
 
+    val placements = remember(workArea, toasts, uiScale) {
+        val heights = toasts.map { toast ->
+            if (toast.kind == DownloadToastKind.DuplicatePrompt) {
+                SilentDownloadToastDefaults.DUPLICATE_CARD_HEIGHT_DP
+            } else {
+                SilentDownloadToastDefaults.CARD_HEIGHT_DP
+            }
+        }
+        calculateToastStackPlacements(
+            workArea = workArea,
+            cardHeightsDp = heights,
+            uiScale = uiScale,
+        )
+    }
+
     // 每张提示卡独占一个独立 Window，从屏幕右下角工作区向上堆叠，避免 Windows OpenGL 下多卡间隙渲染黑条
     toasts.forEachIndexed { index, toast ->
         key(toast.toastId) {
-            val placement = remember(workArea, index, uiScale) {
-                calculateToastWindowPlacement(
-                    workArea = workArea,
-                    stackIndexFromBottom = index,
-                    uiScale = uiScale,
-                )
-            }
+            val placement = placements[index]
             SingleSilentDownloadToastWindow(
                 toast = toast,
                 placement = placement,
                 uiScale = uiScale,
                 onOpenDownload = {
-                    appComponent.openDownloadDialog(toast.downloadId)
-                    PlatformAppActivator.active()
+                    if (toast.kind != DownloadToastKind.DuplicatePrompt) {
+                        appComponent.openDownloadDialog(toast.downloadId)
+                        PlatformAppActivator.active()
+                    }
+                },
+                onDuplicateDecision = { action ->
+                    appComponent.onDuplicateToastDecision(toast, action)
                 },
                 onDismiss = {
-                    appComponent.dismissSilentDownloadToast(toast.toastId)
+                    if (toast.kind == DownloadToastKind.DuplicatePrompt) {
+                        appComponent.onDuplicateToastDecision(toast, DuplicateDownloadAction.Skip)
+                    } else {
+                        appComponent.dismissSilentDownloadToast(toast.toastId)
+                    }
                 },
             )
         }
@@ -125,6 +144,7 @@ private fun SingleSilentDownloadToastWindow(
     placement: ToastWindowPlacement,
     uiScale: Float,
     onOpenDownload: () -> Unit,
+    onDuplicateDecision: (DuplicateDownloadAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val isWindows = remember { Platform.isWindows() }
@@ -141,6 +161,7 @@ private fun SingleSilentDownloadToastWindow(
 
     val latestPlacement by rememberUpdatedState(placement)
     val latestOnOpenDownload by rememberUpdatedState(onOpenDownload)
+    val latestOnDuplicateDecision by rememberUpdatedState(onDuplicateDecision)
     val latestOnDismiss by rememberUpdatedState(onDismiss)
 
     LaunchedEffect(placement.width, placement.height) {
@@ -186,7 +207,12 @@ private fun SingleSilentDownloadToastWindow(
             }
         }
 
-        fun startExit(mode: ToastExitMode, durationMs: Int, invokeOpenFirst: Boolean = false) {
+        fun startExit(
+            mode: ToastExitMode,
+            durationMs: Int,
+            invokeOpenFirst: Boolean = false,
+            duplicateAction: DuplicateDownloadAction? = null,
+        ) {
             if (exitMode != ToastExitMode.None) return
             exitMode = mode
             if (invokeOpenFirst) {
@@ -202,7 +228,11 @@ private fun SingleSilentDownloadToastWindow(
                 ) {
                     syncWindowTransform()
                 }
-                latestOnDismiss()
+                if (duplicateAction != null) {
+                    latestOnDuplicateDecision(duplicateAction)
+                } else {
+                    latestOnDismiss()
+                }
             }
         }
 
@@ -279,10 +309,19 @@ private fun SingleSilentDownloadToastWindow(
                 uiScale = uiScale,
                 isExiting = exitMode != ToastExitMode.None,
                 onClick = {
+                    if (!toast.isPersistent) {
+                        startExit(
+                            mode = ToastExitMode.Click,
+                            durationMs = SilentDownloadToastDefaults.CLICK_EXIT_DURATION_MS,
+                            invokeOpenFirst = true,
+                        )
+                    }
+                },
+                onDuplicateDecision = { action ->
                     startExit(
                         mode = ToastExitMode.Click,
                         durationMs = SilentDownloadToastDefaults.CLICK_EXIT_DURATION_MS,
-                        invokeOpenFirst = true,
+                        duplicateAction = action,
                     )
                 },
                 onDismiss = {
@@ -303,6 +342,7 @@ private fun SilentDownloadToastCard(
     uiScale: Float,
     isExiting: Boolean,
     onClick: () -> Unit,
+    onDuplicateDecision: (DuplicateDownloadAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val cardInteractionSource = remember { MutableInteractionSource() }
@@ -318,9 +358,9 @@ private fun SilentDownloadToastCard(
 
     val latestOnDismiss by rememberUpdatedState(onDismiss)
 
-    // 3 秒停留倒计时：悬停暂停，移出继续剩余时间（不足 700ms 补齐至 700ms 缓冲）
-    LaunchedEffect(toast.toastId, isHovered, isExiting) {
-        if (isExiting) return@LaunchedEffect
+    // 普通通知 3 秒停留倒计时；常驻重名选择通知不倒计时，等待用户点击按钮或关闭
+    LaunchedEffect(toast.toastId, toast.isPersistent, isHovered, isExiting) {
+        if (toast.isPersistent || isExiting) return@LaunchedEffect
         if (isHovered) {
             wasHovered = true
             return@LaunchedEffect
@@ -346,6 +386,7 @@ private fun SilentDownloadToastCard(
     }
 
     val isCompleted = toast.kind == DownloadToastKind.Completed
+    val isDuplicatePrompt = toast.kind == DownloadToastKind.DuplicatePrompt
     // Windows 上使用与 DWMWCP_ROUND（8 logical px）严丝合缝的圆角，消除黑角与锯齿
     val shape = if (isWindows) {
         val cornerDp = SilentDownloadToastDefaults.WIN11_CORNER_RADIUS_DP / uiScale.coerceAtLeast(0.5f)
@@ -353,7 +394,11 @@ private fun SilentDownloadToastCard(
     } else {
         myShapes.defaultRounded
     }
-    val borderColor = if (isHovered) myColors.primary else myColors.menuBorderColor
+    val borderColor = when {
+        isDuplicatePrompt -> if (isHovered) myColors.warning else myColors.warning / 0.55f
+        isHovered -> myColors.primary
+        else -> myColors.menuBorderColor
+    }
     val progressColor = if (isCompleted) myColors.success / 0.65f else myColors.primary / 0.65f
     val progressFraction = ToastCountdownLogic.progressFraction(remainingMs)
 
@@ -372,15 +417,21 @@ private fun SilentDownloadToastCard(
             .border(1.dp, borderColor, shape)
     }
 
-    Box(
-        modifier = cardModifier
+    val interactiveCardModifier = if (isDuplicatePrompt) {
+        cardModifier.hoverable(cardInteractionSource)
+    } else {
+        cardModifier
             .hoverable(cardInteractionSource)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
                 interactionSource = cardInteractionSource,
                 indication = null,
                 onClick = onClick,
-            ),
+            )
+    }
+
+    Box(
+        modifier = interactiveCardModifier,
     ) {
         Column(
             modifier = Modifier
@@ -393,18 +444,26 @@ private fun SilentDownloadToastCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MyIcon(
-                    icon = if (isCompleted) MyIcons.check else MyIcons.download,
+                    icon = when (toast.kind) {
+                        DownloadToastKind.Completed -> MyIcons.check
+                        DownloadToastKind.DuplicatePrompt -> MyIcons.info
+                        DownloadToastKind.Started -> MyIcons.download
+                    },
                     contentDescription = null,
-                    tint = if (isCompleted) myColors.success else myColors.primary,
+                    tint = when (toast.kind) {
+                        DownloadToastKind.Completed -> myColors.success
+                        DownloadToastKind.DuplicatePrompt -> myColors.warning
+                        DownloadToastKind.Started -> myColors.primary
+                    },
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = myStringResource(
-                        if (isCompleted) {
-                            Res.string.download_finish_toast_title
-                        } else {
-                            Res.string.download_start_toast_title
+                        when (toast.kind) {
+                            DownloadToastKind.Completed -> Res.string.download_finish_toast_title
+                            DownloadToastKind.DuplicatePrompt -> Res.string.duplicate_download_toast_title
+                            DownloadToastKind.Started -> Res.string.download_start_toast_title
                         }
                     ),
                     fontSize = myTextSizes.base,
@@ -462,37 +521,108 @@ private fun SilentDownloadToastCard(
                 }
             }
 
-            Text(
-                text = myStringResource(Res.string.silent_download_toast_click_hint),
-                fontSize = myTextSizes.xs,
-                color = myColors.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (isDuplicatePrompt) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DuplicateToastActionButton(
+                        text = myStringResource(Res.string.duplicate_download_action_overwrite),
+                        emphasized = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDuplicateDecision(DuplicateDownloadAction.Overwrite) },
+                    )
+                    DuplicateToastActionButton(
+                        text = myStringResource(Res.string.duplicate_download_action_skip),
+                        emphasized = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDuplicateDecision(DuplicateDownloadAction.Skip) },
+                    )
+                    DuplicateToastActionButton(
+                        text = myStringResource(Res.string.duplicate_download_action_new_file),
+                        emphasized = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onDuplicateDecision(DuplicateDownloadAction.AddNumbered) },
+                    )
+                }
+            } else {
+                Text(
+                    text = myStringResource(Res.string.silent_download_toast_click_hint),
+                    fontSize = myTextSizes.xs,
+                    color = myColors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
-        // 底部贴边 2dp 精致倒计时进度条，随剩余停留时间平滑缩减，悬停时暂停
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape),
-        ) {
+        // 普通通知底部贴边 2dp 精致倒计时进度条；常驻重名选择通知不显示倒计时
+        if (!isDuplicatePrompt) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(myColors.onSurface / 0.08f),
+                    .fillMaxSize()
+                    .clip(shape),
             ) {
-                if (progressFraction > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progressFraction)
-                            .fillMaxHeight()
-                            .background(progressColor),
-                    )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(myColors.onSurface / 0.08f),
+                ) {
+                    if (progressFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressFraction)
+                                .fillMaxHeight()
+                                .background(progressColor),
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DuplicateToastActionButton(
+    text: String,
+    emphasized: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val buttonShape = RoundedCornerShape(6.dp)
+    val bgColor = when {
+        emphasized && isHovered -> myColors.primary / 0.9f
+        emphasized -> myColors.primary
+        isHovered -> myColors.onSurface / 0.14f
+        else -> myColors.onSurface / 0.08f
+    }
+    val textColor = if (emphasized) myColors.onPrimary else myColors.onSurface
+    Box(
+        modifier = modifier
+            .height(26.dp)
+            .clip(buttonShape)
+            .background(bgColor, buttonShape)
+            .hoverable(interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = myTextSizes.xs,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
