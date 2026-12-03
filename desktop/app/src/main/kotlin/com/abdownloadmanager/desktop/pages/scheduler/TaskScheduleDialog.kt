@@ -419,6 +419,19 @@ fun TaskScheduleDialog(
                             validationError = invalidFormatMsg
                             return@ActionButton
                         }
+                        val nowMs = System.currentTimeMillis()
+                        if (startEpoch != null && startEpoch <= nowMs) {
+                            validationError = "开始时间必须晚于当前时间"
+                            return@ActionButton
+                        }
+                        if (stopEpoch != null && stopEpoch <= nowMs) {
+                            validationError = "停止时间必须晚于当前时间"
+                            return@ActionButton
+                        }
+                        if (startEpoch != null && stopEpoch != null && stopEpoch <= startEpoch) {
+                            validationError = "停止时间必须晚于开始时间"
+                            return@ActionButton
+                        }
                         val retryOverride = if (enableRetryOverride) {
                             retryCountStr.toIntOrNull()?.coerceIn(0, 1024) ?: 0
                         } else {

@@ -91,6 +91,7 @@ abstract class PartDownloader<
                                     ?: Exception("BUG : if you see me please report it to the developer! when we encounter error so it have to be a least one last exception"),
                             )
                         )
+                        break
                     }
                     if (part.isCompleted) {
                         println("WARNING $part is completed")
@@ -211,15 +212,28 @@ abstract class PartDownloader<
                 return@thread
             }
 //            thisLogger().info("going to copy data to destination $conn")
+            var finishedCleanly = false
+            var writerRef: DestWriter? = null
             try {
                 conn.use {
                     // connection automatically closes the source
                     val connectionStream = it.source
-                    getDestWriter().use { writer ->
-                        copyDataSync(connectionStream, writer)
+                    val writer = getDestWriter()
+                    writerRef = writer
+                    writer.use { w ->
+                        finishedCleanly = copyDataSync(connectionStream, w)
                     }
                 }
+                if (finishedCleanly) {
+                    onFinish()
+                }
             } catch (e: Exception) {
+                writerRef?.let { w ->
+                    val flushed = w.lastFlushedOffset
+                    if (part is RangedPart && part.current > flushed && flushed >= part.from) {
+                        part.current = flushed
+                    }
+                }
                 onCanceled(e)
             } finally {
                 thread = null
@@ -249,7 +263,7 @@ abstract class PartDownloader<
     }
 
     @HeavyCall
-    private fun copyDataSync(source: Source, destWriter: DestWriter) {
+    private fun copyDataSync(source: Source, destWriter: DestWriter): Boolean {
 //        println("copying range to file --- ${part.current}-${part.to}")
         val buffer = Buffer()
         var totalReadCount = 0L
@@ -258,43 +272,28 @@ abstract class PartDownloader<
         while (true) {
             if (stop || Thread.currentThread().isInterrupted) {
                 onCanceled(kotlinx.coroutines.CancellationException())
-                break
+                return false
             }
             val howMuchICanReadAllowed = howMuchCanRead(bufferSize)
             val homMuchReadFromBuffer = min(bufferSize, howMuchICanReadAllowed)
-//            require(part.current + homMuchReadFromBuffer <= part.maxAllowedCurrent) {
-//                """$partSplitSupport
-//                canRead:${homMuchReadFromBuffer}"""
-//            }
-//            require(part.current + homMuchReadFromBuffer <= partSplitSupport.safeZone + 1) {
-//                """a
-//                    part=${part} isCompleted =${part.isCompleted}
-//                    split part $partSplitSupport
-//                    howMuch:${homMuchReadFromBuffer}
-//                    actual:${part.current + homMuchReadFromBuffer}
-//                    expected:${partSplitSupport.safeZone}
-//                """.trimIndent()
-//            }
             if (howMuchICanReadAllowed <= 0) {
                 if (part.isCompleted) {
-                    onFinish()
+                    return true
                 } else {
                     onCanceled(kotlinx.coroutines.CancellationException("it seems our part was split so we are canceled $part"))
+                    return false
                 }
-                break
             }
             val readCount = source.read(buffer, homMuchReadFromBuffer)
-//            require(readCount <= homMuchReadFromBuffer) {
-//                "read count $readCount is bigger than homMuchReadFromBuffer $homMuchReadFromBuffer"
-//            }
             if (readCount == -1L) {
-                onFinish()
-                break
+                if (part is RangedPart && !part.isBlind && !part.isCompleted) {
+                    throw java.io.EOFException("Premature EOF at ${part.current}, expected to=${part.to}")
+                }
+                return true
             }
             destWriter.write(buffer, readCount)
             totalReadCount += readCount
             part.current += readCount
-//                require (part.current-part.from == totalReadCount)
             if (firstLoop) {
                 tries = 0
                 onNewStatus(PartDownloadStatus.ReceivingData)

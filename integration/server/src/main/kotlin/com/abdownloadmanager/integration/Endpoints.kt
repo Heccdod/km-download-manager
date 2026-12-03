@@ -6,8 +6,12 @@ import com.abdownloadmanager.integration.model.NewDownloadTask
 import com.abdownloadmanager.integration.model.SyncConfigResponse
 import com.abdownloadmanager.integration.model.UpdateExtensionSyncRequest
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.apikey.apiKey
@@ -25,12 +29,79 @@ private data class AppPrincipal(val key: String)
 
 private const val AuthOptional = "auth-optional"
 private const val AuthRequired = "auth-required"
+private const val ClientHeaderName = "X-KMDM-Client"
+private const val BrowserExtensionClientId = "browser-extension"
+
+private val ALLOWED_EXTENSION_ORIGIN_PREFIXES = listOf(
+    "chrome-extension://",
+    "moz-extension://",
+    "edge-extension://",
+    "safari-web-extension://",
+)
+
+private fun isLoopbackHostHeader(hostHeader: String?): Boolean {
+    if (hostHeader.isNullOrBlank()) return true
+    val trimmed = hostHeader.trim().lowercase()
+    val hostOnly = if (trimmed.startsWith("[")) {
+        trimmed.substringBefore("]") + "]"
+    } else {
+        trimmed.substringBefore(":")
+    }
+    return hostOnly == "127.0.0.1" || hostOnly == "localhost" || hostOnly == "[::1]"
+}
+
+private fun isAllowedOrigin(origin: String): Boolean {
+    val lower = origin.trim().lowercase()
+    return ALLOWED_EXTENSION_ORIGIN_PREFIXES.any { lower.startsWith(it) }
+}
 
 internal fun Application.setupRouting(
     json: Json,
     integrationHandler: IntegrationHandler,
     settings: IntegrationSettings,
 ) {
+    intercept(ApplicationCallPipeline.Plugins) {
+        val headers = call.request.headers
+        if (!isLoopbackHostHeader(headers[HttpHeaders.Host])) {
+            call.respondText("Forbidden host", status = HttpStatusCode.Forbidden)
+            finish()
+            return@intercept
+        }
+        val origin = headers[HttpHeaders.Origin]
+        if (origin != null && !isAllowedOrigin(origin)) {
+            call.respondText("Forbidden origin", status = HttpStatusCode.Forbidden)
+            finish()
+            return@intercept
+        }
+        val secFetchSite = headers["Sec-Fetch-Site"]?.trim()?.lowercase()
+        if (secFetchSite != null && secFetchSite != "none") {
+            call.respondText("Forbidden cross-site request", status = HttpStatusCode.Forbidden)
+            finish()
+            return@intercept
+        }
+        val method = call.request.local.method
+        val path = call.request.local.uri.substringBefore('?')
+        val isFromBrowserContext = origin != null || headers["Sec-Fetch-Mode"] != null || secFetchSite != null
+        val isWriteMethod = method == HttpMethod.Post || method == HttpMethod.Put
+        if (isWriteMethod && path != "/ping") {
+            val ct = headers[HttpHeaders.ContentType]?.trim()?.lowercase()
+            if (ct != null && !ct.startsWith("application/json")) {
+                call.respondText("Unsupported content type", status = HttpStatusCode.Forbidden)
+                finish()
+                return@intercept
+            }
+            if (isFromBrowserContext && headers[ClientHeaderName] != BrowserExtensionClientId) {
+                call.respondText("Missing trusted client header", status = HttpStatusCode.Forbidden)
+                finish()
+                return@intercept
+            }
+        }
+        if (path == "/sync/config" && isFromBrowserContext && headers[ClientHeaderName] != BrowserExtensionClientId) {
+            call.respondText("Missing trusted client header", status = HttpStatusCode.Forbidden)
+            finish()
+            return@intercept
+        }
+    }
     val apiKey = settings.apiKey
     install(Authentication) {
         apiKey(AuthOptional) {

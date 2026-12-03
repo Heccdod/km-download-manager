@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -29,6 +31,7 @@ class ItemScheduleManager(
 ) {
     private val startJobs = ConcurrentHashMap<Long, Job>()
     private val stopJobs = ConcurrentHashMap<Long, Job>()
+    private val itemSyncMutex = Mutex()
 
     fun boot() {
         // 启动时扫描已有持久化扩展配置，恢复未到期的单任务计划
@@ -73,53 +76,64 @@ class ItemScheduleManager(
         stopJobs.remove(id)?.cancel()
     }
 
+    private suspend fun delayUntilEpochMillis(targetEpochMs: Long) {
+        while (true) {
+            val remaining = targetEpochMs - System.currentTimeMillis()
+            if (remaining <= 0L) break
+            // 分段墙钟等待，确保系统休眠唤醒后能及时检查真实系统时间并触发
+            delay(minOf(remaining, 30_000L))
+        }
+    }
+
     private suspend fun syncTimersForItem(
         settings: DesktopExtraDownloadItemSettings,
         cleanupExpired: Boolean,
     ) {
-        val id = settings.id
-        val now = System.currentTimeMillis()
-        var current = settings
-        var changed = false
+        itemSyncMutex.withLock {
+            val id = settings.id
+            val now = System.currentTimeMillis()
+            var current = settings
+            var changed = false
 
-        val startAt = current.scheduledStartEpochMs
-        startJobs.remove(id)?.cancel()
-        if (startAt != null) {
-            if (startAt <= now) {
-                if (cleanupExpired) {
-                    current = current.copy(scheduledStartEpochMs = null)
-                    changed = true
+            val startAt = current.scheduledStartEpochMs
+            startJobs.remove(id)?.cancel()
+            if (startAt != null) {
+                if (startAt <= now) {
+                    if (cleanupExpired) {
+                        current = current.copy(scheduledStartEpochMs = null)
+                        changed = true
+                    } else {
+                        triggerScheduledStart(id)
+                    }
                 } else {
-                    triggerScheduledStart(id)
-                }
-            } else {
-                startJobs[id] = scope.launch {
-                    delay(startAt - now)
-                    triggerScheduledStart(id)
+                    startJobs[id] = scope.launch {
+                        delayUntilEpochMillis(startAt)
+                        triggerScheduledStart(id)
+                    }
                 }
             }
-        }
 
-        val stopAt = current.scheduledStopEpochMs
-        stopJobs.remove(id)?.cancel()
-        if (stopAt != null) {
-            if (stopAt <= now) {
-                if (cleanupExpired) {
-                    current = current.copy(scheduledStopEpochMs = null)
-                    changed = true
+            val stopAt = current.scheduledStopEpochMs
+            stopJobs.remove(id)?.cancel()
+            if (stopAt != null) {
+                if (stopAt <= now) {
+                    if (cleanupExpired) {
+                        current = current.copy(scheduledStopEpochMs = null)
+                        changed = true
+                    } else {
+                        triggerScheduledStop(id)
+                    }
                 } else {
-                    triggerScheduledStop(id)
-                }
-            } else {
-                stopJobs[id] = scope.launch {
-                    delay(stopAt - now)
-                    triggerScheduledStop(id)
+                    stopJobs[id] = scope.launch {
+                        delayUntilEpochMillis(stopAt)
+                        triggerScheduledStop(id)
+                    }
                 }
             }
-        }
 
-        if (changed) {
-            extraDownloadSettingsStorage.setExtraDownloadItemSettings(current)
+            if (changed) {
+                extraDownloadSettingsStorage.setExtraDownloadItemSettings(current)
+            }
         }
     }
 
@@ -186,6 +200,7 @@ class ItemScheduleManager(
                 exitAppOnFinish = exitAppOnFinish,
             )
             extraDownloadSettingsStorage.setExtraDownloadItemSettings(updated)
+            syncTimersForItem(updated, cleanupExpired = false)
         }
     }
 

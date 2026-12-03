@@ -1,6 +1,5 @@
 package com.abdownloadmanager.shared.util.perhostsettings
 
-import ir.amirab.util.wildcardMatch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -19,35 +18,97 @@ class PerHostSettingsManager(
     }
 
     /**
-     * 按域名与可选路径前缀通配符匹配最精准的一条站点规则：
-     * 1. 带路径匹配（如 `example.com/files/sub` 或路径前缀通配符）优先于纯域名匹配；
-     * 2. 同优先级下通配符 `*` 越少、规则字符串越长者优先。
+     * 按域名与可选路径前缀通配符精准匹配最优先的一条站点规则：
+     * 1. 带路径规则优先于纯域名规则；
+     * 2. 主机精确匹配优先于主机通配符；
+     * 3. 禁止无边界子串命中，防止恶意域名利用 substring/suffix 越权继承凭据；
+     * 4. 同优先级下通配符 `*` 越少、规则越长越具体者优先。
      */
     fun getSettingsForHostAndPath(host: String, encodedPath: String): PerHostSettingsItem? {
-        val normalizedHost = host.trim().lowercase()
+        val normalizedHost = host.trim().lowercase().substringBefore(':')
         val normalizedPath = if (encodedPath.startsWith("/")) encodedPath else "/$encodedPath"
-        val hostAndPath = "$normalizedHost$normalizedPath"
 
         return getStorageData()
             .mapNotNull { item ->
                 val pattern = normalizePattern(item.host)
                 if (pattern.isEmpty()) return@mapNotNull null
-                val hasPathPattern = pattern.contains("/")
-                val matched = if (hasPathPattern) {
-                    wildcardMatch(pattern, hostAndPath)
-                } else {
-                    wildcardMatch(pattern, normalizedHost)
+                val slashIdx = pattern.indexOf('/')
+                val rawHostPattern = if (slashIdx >= 0) pattern.substring(0, slashIdx) else pattern
+                val hostPattern = rawHostPattern.substringBefore(':')
+                val pathPattern = if (slashIdx >= 0) pattern.substring(slashIdx) else null
+                if (!matchesHostPattern(hostPattern, normalizedHost)) return@mapNotNull null
+                if (pathPattern != null && !matchesPathPattern(pathPattern, normalizedPath)) {
+                    return@mapNotNull null
                 }
-                if (!matched) return@mapNotNull null
-                Triple(item, hasPathPattern, pattern)
+                MatchCandidate(
+                    item = item,
+                    hasPathPattern = pathPattern != null,
+                    exactHost = !hostPattern.contains('*'),
+                    wildcardCount = pattern.count { it == '*' },
+                    hostLength = hostPattern.length,
+                    totalLength = pattern.length,
+                )
             }
             .sortedWith(
-                compareByDescending<Triple<PerHostSettingsItem, Boolean, String>> { it.second }
-                    .thenBy { it.third.count { ch -> ch == '*' } }
-                    .thenByDescending { it.third.length }
+                compareByDescending<MatchCandidate> { it.hasPathPattern }
+                    .thenByDescending { it.exactHost }
+                    .thenBy { it.wildcardCount }
+                    .thenByDescending { it.hostLength }
+                    .thenByDescending { it.totalLength }
             )
             .firstOrNull()
-            ?.first
+            ?.item
+    }
+
+    private data class MatchCandidate(
+        val item: PerHostSettingsItem,
+        val hasPathPattern: Boolean,
+        val exactHost: Boolean,
+        val wildcardCount: Int,
+        val hostLength: Int,
+        val totalLength: Int,
+    )
+
+    private fun matchesHostPattern(hostPattern: String, host: String): Boolean {
+        if (hostPattern.isEmpty() || host.isEmpty()) return false
+        if (!hostPattern.contains('*')) {
+            return host == hostPattern
+        }
+        if (hostPattern.startsWith("*.")) {
+            val base = hostPattern.removePrefix("*.")
+            if (base.isEmpty()) return false
+            if (!base.contains('*')) {
+                return host.endsWith(".$base") && host.length > base.length + 1
+            }
+            val regex = Regex("^([^.]+\\.)+" + escapeWildcardSegment(base, starRegex = "[^.]*") + "$")
+            return regex.matches(host)
+        }
+        val regex = Regex("^" + escapeWildcardSegment(hostPattern, starRegex = "[^.]*") + "$")
+        return regex.matches(host)
+    }
+
+    private fun matchesPathPattern(pathPattern: String, encodedPath: String): Boolean {
+        if (pathPattern == "/" || pathPattern == "/*") return true
+        if (!pathPattern.contains('*')) {
+            val trimmedRule = pathPattern.trimEnd('/')
+            return encodedPath == pathPattern ||
+                encodedPath == trimmedRule ||
+                encodedPath.startsWith("$trimmedRule/")
+        }
+        val regex = Regex("^" + escapeWildcardSegment(pathPattern, starRegex = ".*") + "$")
+        return regex.matches(encodedPath)
+    }
+
+    private fun escapeWildcardSegment(pattern: String, starRegex: String): String {
+        val sb = StringBuilder(pattern.length * 2)
+        for (ch in pattern) {
+            if (ch == '*') {
+                sb.append(starRegex)
+            } else {
+                sb.append(Regex.escape(ch.toString()))
+            }
+        }
+        return sb.toString()
     }
 
     fun setSettingsData(hostSettingsList: List<PerHostSettingsItem>) {

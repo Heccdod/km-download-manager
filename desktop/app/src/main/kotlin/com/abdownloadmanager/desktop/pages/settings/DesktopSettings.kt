@@ -101,6 +101,8 @@ object DesktopSettings {
                 scope = scope,
             ),
             possibleValues = fontManager.selectableFonts.value,
+            possibleValuesFlow = fontManager.selectableFonts,
+            onAppear = { fontManager.ensureSystemFontsLoaded() },
             describe = {
                 it.name
             }

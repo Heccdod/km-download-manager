@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ir.amirab.downloader.utils.speedlimiter.SpeedLimiter
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class DownloadManager(
     val dlListDb: IDownloadListDb,
@@ -64,6 +65,7 @@ class DownloadManager(
         }
     }
 
+    @Volatile
     var downloadJobs = listOf<DownloadJob>()
         private set
 
@@ -151,8 +153,9 @@ class DownloadManager(
             downloadItem,
             this,
         )
-//        thisLogger().info("download job for $id created")
-        downloadJobs = downloadJobs + job
+        synchronized(jobModificationLock) {
+            downloadJobs = downloadJobs + job
+        }
         return job
     }
 
@@ -470,7 +473,7 @@ class DownloadManager(
     }
 
     override val listOfJobsEvents: MutableSharedFlow<DownloadManagerEvents> =
-        MutableSharedFlow(extraBufferCapacity = 64)
+        MutableSharedFlow(extraBufferCapacity = 512)
 
     //global speed limiter
     internal val speedLimiter = SpeedLimiter()
@@ -506,7 +509,7 @@ class DownloadManager(
 }
 
 private class ContextProvider {
-    val contexts = mutableMapOf<Long, DownloadItemContext>()
+    val contexts = ConcurrentHashMap<Long, DownloadItemContext>()
     fun getContext(id: Long): DownloadItemContext {
         return contexts.getOrDefault(id, EmptyContext)
     }
@@ -524,6 +527,9 @@ private class ContextProvider {
     }
 
     fun updateContext(id: Long, block: (DownloadItemContext) -> DownloadItemContext) {
-        setContext(id, getContext(id).let(block))
+        contexts.compute(id) { _, existing ->
+            val updated = (existing ?: EmptyContext).let(block)
+            if (updated == EmptyContext) null else updated
+        }
     }
 }

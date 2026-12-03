@@ -342,33 +342,50 @@ object AbdmMigrationManager {
         }
 
         val manifest = json.decodeFromString<PendingMigrationManifest>(manifestFile.readText())
+        val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
         var backupDirPath: String? = null
+        val rollbackDir: File
+        val cleanupRollbackDir: Boolean
         if (manifest.options.backupBeforeApply) {
-            val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
             val backupDir = targetDataDir.resolve("backups").resolve("before-abdm-migration-$timestamp")
             backupCurrentTargetData(targetDataDir, backupDir)
             backupDirPath = backupDir.absolutePath
+            rollbackDir = backupDir
+            cleanupRollbackDir = false
+        } else {
+            rollbackDir = targetDataDir.resolve("backups").resolve(".rollback-tmp-$timestamp")
+            backupCurrentTargetData(targetDataDir, rollbackDir)
+            cleanupRollbackDir = true
         }
 
-        // 目录镜像覆盖（仅当暂存荷载内有对应目录时才清空目标对应目录再写入，不碰 app.lock/app.port）
-        for (relDir in whitelistedDirectories) {
-            val stagedSubDir = payloadDir.resolve(relDir)
-            if (stagedSubDir.isDirectory) {
+        try {
+            // 目录镜像覆盖（源暂存区缺失某白名单目录时也清空目标对应残留目录，防止新旧状态混杂）
+            for (relDir in whitelistedDirectories) {
+                val stagedSubDir = payloadDir.resolve(relDir)
                 val targetSubDir = targetDataDir.resolve(relDir)
                 if (targetSubDir.exists()) {
                     targetSubDir.deleteRecursively()
                 }
-                copyDirectoryClean(stagedSubDir, targetSubDir)
+                if (stagedSubDir.isDirectory) {
+                    copyDirectoryClean(stagedSubDir, targetSubDir)
+                }
             }
+            // 单文件覆盖
+            for (relPath in whitelistedFiles) {
+                val stagedFile = payloadDir.resolve(relPath)
+                if (stagedFile.isFile) {
+                    val targetFile = targetDataDir.resolve(relPath)
+                    targetFile.parentFile?.mkdirs()
+                    stagedFile.copyTo(targetFile, overwrite = true)
+                }
+            }
+        } catch (t: Throwable) {
+            runCatching { restoreTargetDataFromSnapshot(rollbackDir, targetDataDir) }
+            throw t
         }
-        // 单文件覆盖
-        for (relPath in whitelistedFiles) {
-            val stagedFile = payloadDir.resolve(relPath)
-            if (stagedFile.isFile) {
-                val targetFile = targetDataDir.resolve(relPath)
-                targetFile.parentFile?.mkdirs()
-                stagedFile.copyTo(targetFile, overwrite = true)
-            }
+
+        if (cleanupRollbackDir) {
+            runCatching { rollbackDir.deleteRecursively() }
         }
 
         val finalSummary = manifest.summary.copy(backupDirPath = backupDirPath)
@@ -404,6 +421,30 @@ object AbdmMigrationManager {
             val src = targetDataDir.resolve(relDir)
             if (src.isDirectory) {
                 copyDirectoryClean(src, backupDir.resolve(relDir))
+            }
+        }
+    }
+
+    private fun restoreTargetDataFromSnapshot(snapshotDir: File, targetDataDir: File) {
+        if (!snapshotDir.isDirectory) return
+        for (relDir in whitelistedDirectories) {
+            val targetSubDir = targetDataDir.resolve(relDir)
+            if (targetSubDir.exists()) {
+                targetSubDir.deleteRecursively()
+            }
+            val snapSubDir = snapshotDir.resolve(relDir)
+            if (snapSubDir.isDirectory) {
+                copyDirectoryClean(snapSubDir, targetSubDir)
+            }
+        }
+        for (relPath in whitelistedFiles) {
+            val snapFile = snapshotDir.resolve(relPath)
+            val targetFile = targetDataDir.resolve(relPath)
+            if (snapFile.isFile) {
+                targetFile.parentFile?.mkdirs()
+                snapFile.copyTo(targetFile, overwrite = true)
+            } else if (targetFile.isFile) {
+                targetFile.delete()
             }
         }
     }

@@ -59,19 +59,29 @@ class WindowsNativeMessagingManifestApplier(json: Json) : NativeMessagingManifes
     override fun updateManifests(
         manifests: NativeMessagingManifests
     ) {
-        writeManifestContent(firefoxManifestFile, serialize(manifests.firefoxNativeMessagingManifest))
-        WindowsRegistry.setValueInRegistry(
-            path = firefoxRegistryPath,
-            key = null,
-            value = firefoxManifestFile.toString()
-        )
+        val firefoxJson = serialize(manifests.firefoxNativeMessagingManifest)
+        val existingFf = runCatching { firefoxManifestFile.toFile().takeIf { it.isFile }?.readText() }.getOrNull()
+        val existingFfReg = runCatching { WindowsRegistry.getValueInRegistry(firefoxRegistryPath, null) }.getOrNull()
+        if (existingFf != firefoxJson || existingFfReg != firefoxManifestFile.toString()) {
+            writeManifestContent(firefoxManifestFile, firefoxJson)
+            WindowsRegistry.setValueInRegistry(
+                path = firefoxRegistryPath,
+                key = null,
+                value = firefoxManifestFile.toString()
+            )
+        }
 
-        writeManifestContent(chromeManifestFile, serialize(manifests.chromeNativeMessagingManifest))
-        WindowsRegistry.setValueInRegistry(
-            path = chromeRegistryPath,
-            key = null,
-            value = chromeManifestFile.toString()
-        )
+        val chromeJson = serialize(manifests.chromeNativeMessagingManifest)
+        val existingChrome = runCatching { chromeManifestFile.toFile().takeIf { it.isFile }?.readText() }.getOrNull()
+        val existingChromeReg = runCatching { WindowsRegistry.getValueInRegistry(chromeRegistryPath, null) }.getOrNull()
+        if (existingChrome != chromeJson || existingChromeReg != chromeManifestFile.toString()) {
+            writeManifestContent(chromeManifestFile, chromeJson)
+            WindowsRegistry.setValueInRegistry(
+                path = chromeRegistryPath,
+                key = null,
+                value = chromeManifestFile.toString()
+            )
+        }
     }
 
     override fun removeManifests() {

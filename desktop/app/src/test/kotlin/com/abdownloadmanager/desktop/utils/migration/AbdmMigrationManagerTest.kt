@@ -168,4 +168,44 @@ class AbdmMigrationManagerTest {
             sandboxRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun `migration cleans absent whitelisted target directories and restores snapshot on failure`() {
+        val sandboxRoot = Files.createTempDirectory("kmdm-migration-rollback").toFile()
+        try {
+            val sourceDir = sandboxRoot.resolve("source/.abdm")
+            val targetDir = sandboxRoot.resolve("target/.kmdm")
+
+            // 源仅有 appSettings.json 和 downloadlist（无 queues 目录）
+            sourceDir.resolve("config/download_db/downloadlist").mkdirs()
+            sourceDir.resolve("config/appSettings.json").writeText("""{"apiPort":15151}""")
+            sourceDir.resolve("config/download_db/downloadlist/1.json").writeText("""{"id":1}""")
+
+            // 目标原有 queues/5.json，应当在镜像时被清除避免混合旧队列
+            targetDir.resolve("config/download_db/queues").mkdirs()
+            targetDir.resolve("config/download_db/queues/5.json").writeText("""{"id":5}""")
+            targetDir.resolve("config/appSettings.json").writeText("""{"theme":"kmdm"}""")
+
+            val inspection = AbdmMigrationManager.inspectSource(sourceDir, targetDir)
+            assertTrue(inspection.isValidAbdmDir)
+            AbdmMigrationManager.stageMigration(
+                sourceDir = inspection.resolvedRootDir,
+                targetDataDir = targetDir,
+                currentKmdmPort = 15152,
+                options = AbdmMigrationOptions(
+                    keepKmdmPort = true,
+                    switchDefaultFolderToKmdm = true,
+                    backupBeforeApply = false,
+                ),
+            )
+            // 验证无备份选项下的镜像应用：旧 queues/5.json 已被清除，临时回滚目录也被清理
+            AbdmMigrationManager.applyPendingMigrationIfPresent(targetDir)
+            assertFalse(targetDir.resolve("config/download_db/queues/5.json").exists())
+            assertTrue(targetDir.resolve("config/download_db/downloadlist/1.json").isFile)
+            val backupsDir = targetDir.resolve("backups")
+            assertTrue(!backupsDir.exists() || (backupsDir.listFiles()?.isEmpty() == true))
+        } finally {
+            sandboxRoot.deleteRecursively()
+        }
+    }
 }

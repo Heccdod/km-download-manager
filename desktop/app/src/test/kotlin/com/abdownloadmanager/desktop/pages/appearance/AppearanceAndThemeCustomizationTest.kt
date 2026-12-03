@@ -165,4 +165,36 @@ class AppearanceAndThemeCustomizationTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `corrupted theme entry does not discard valid themes and thumbnails respect maxDim`() {
+        val tempDir = Files.createTempDirectory("kmdm-theme-resilient-").toFile()
+        try {
+            val file = tempDir.resolve("customThemes.json")
+            val valid = com.abdownloadmanager.shared.ui.theme.CustomThemeEntry.fromMyColors(
+                DefaultThemes.dark.copy(id = "custom_ok", name = "OK Theme")
+            )
+            val validJson = json.encodeToString(
+                com.abdownloadmanager.shared.ui.theme.CustomThemeEntry.serializer(),
+                valid,
+            )
+            // 构造一条包含缺失字段的损坏条目与一条完好条目混排
+            file.writeText(
+                """{"themes":[{"id":"broken_entry"},$validJson]}"""
+            )
+            val loaded = JsonFileCustomThemePersistence(file, json).load()
+            assertEquals(1, loaded.size)
+            assertEquals("custom_ok", loaded.single().id)
+
+            // 校验缩略图解码限幅 <= 320px
+            val thumb = CustomIconLoader.loadResourceThumbnailBitmap(
+                BUILTIN_BACKGROUND_PRESETS.first().resourcePath,
+                maxDimensionPx = 320,
+            )
+            assertNotNull(thumb)
+            assertTrue(thumb.width <= 320 && thumb.height <= 320)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

@@ -7,8 +7,10 @@ import ir.amirab.downloader.utils.ExceptionUtils
 import ir.amirab.downloader.utils.throwIf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.EOFException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
@@ -68,7 +70,9 @@ abstract class HttpDownloaderClient {
             e is UnknownHostException ||
             e is ConnectException ||
             e is SSLHandshakeException ||
-            e is NoRouteToHostException
+            e is NoRouteToHostException ||
+            e is SocketException ||
+            e is EOFException
     }
     /**
      * these headers will be placed at first and maybe overridden by another header

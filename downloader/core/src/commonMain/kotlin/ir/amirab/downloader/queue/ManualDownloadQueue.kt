@@ -98,7 +98,7 @@ class ManualDownloadQueue(
     }
 
     private fun ensureBooted() {
-        if (booted.isDone()) {
+        if (!booted.isDone()) {
             error("headless queue is not booted!")
         }
     }
@@ -135,7 +135,15 @@ class ManualDownloadQueue(
     private fun startListenerJob() {
         listenerJob = downloadEvents.listOfJobsEvents.onEach {
             if (!totalItemsFlow.value.contains(it.downloadItem.id)) {
-                //skip this event
+                // 其他队列中的同站点任务结束时，触发检查是否可唤醒等待中的手动下载任务
+                if (
+                    pendingItems.value.isNotEmpty() &&
+                    (it is DownloadManagerEvents.OnJobCompleted ||
+                        it is DownloadManagerEvents.OnJobCanceled ||
+                        it is DownloadManagerEvents.OnJobRemoved)
+                ) {
+                    shake()
+                }
                 return@onEach
             }
             when (it) {

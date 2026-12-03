@@ -2,6 +2,7 @@ package com.abdownloadmanager.desktop.utils.singleInstance
 
 import com.abdownloadmanager.desktop.utils.AppInfo
 import okio.Path
+import kotlin.concurrent.thread
 
 class SingleInstanceManager private constructor(baseFolder: Path) {
     private val locker by lazy {
@@ -22,8 +23,10 @@ class SingleInstanceManager private constructor(baseFolder: Path) {
     fun lockInstance() {
         locker.tryLockInstance()
 
-        // we are alone so we create the server
-        server.start()
+        // 已抢占文件锁保证单实例互斥，IPC HTTP/RPC 服务交由后台守护线程启动以避免阻塞首帧
+        thread(isDaemon = true, name = "kmdm-ipc-server") {
+            server.start()
+        }
     }
 
     suspend fun awakeMainInstance() {

@@ -215,7 +215,9 @@ private fun AbdmMigrationContent(component: AbdmMigrationComponent) {
             )
             if (!stagedDone) {
                 Spacer(Modifier.width(8.dp))
-                val canStart = inspection?.isValidAbdmDir == true && !isMigrating
+                val canStart = inspection?.isValidAbdmDir == true &&
+                    inspection?.isAbdmLikelyRunning != true &&
+                    !isMigrating
                 ActionButton(
                     text = if (isMigrating) {
                         myStringResource(Res.string.migration_staging)

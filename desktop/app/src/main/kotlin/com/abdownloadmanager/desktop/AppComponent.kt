@@ -1359,12 +1359,14 @@ class AppComponent(
         }
     }
 
-    val updater = UpdateComponent(
-        ctx = childContext("updater"),
-        notificationSender = this,
-        updateManager = updaterManager,
-        includePreReleasesProvider = { appSettings.receivePreReleaseUpdates.value },
-    )
+    val updater: UpdateComponent by lazy {
+        UpdateComponent(
+            ctx = childContext("updater"),
+            notificationSender = this,
+            updateManager = updaterManager,
+            includePreReleasesProvider = { appSettings.receivePreReleaseUpdates.value },
+        )
+    }
 
     init {
         if (appSettings.autoCheckForUpdates.value) {

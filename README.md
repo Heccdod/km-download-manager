@@ -1,107 +1,152 @@
 <div align="center">
   <a href="https://github.com/Heccdod/km-download-manager" target="_blank">
-    <img width="180" src="assets/logo/app_logo_with_background.svg" alt="KM Download Manager Logo">
+    <img width="168" src="assets/logo/app_logo_with_background.svg" alt="KM Download Manager Logo">
   </a>
 </div>
+
 <h1 align="center">KM Download Manager (KMDM)</h1>
+
 <p align="center">
-    <a href="https://github.com/Heccdod/km-download-manager/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Heccdod/km-download-manager?color=brightgreen&label=latest%20release"></a>
-    <a href="https://github.com/Heccdod/km-download-manager/actions/workflows/publish.yml"><img alt="Release Build" src="https://img.shields.io/github/actions/workflow/status/Heccdod/km-download-manager/publish.yml?label=build"></a>
-    <a href="https://github.com/Heccdod/km-download-manager/blob/master/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Heccdod/km-download-manager?color=blue"></a>
+  <a href="https://github.com/Heccdod/km-download-manager/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Heccdod/km-download-manager?color=10b981&label=latest%20release"></a>
+  <a href="https://github.com/Heccdod/km-download-manager/actions/workflows/publish.yml"><img alt="Release Build" src="https://img.shields.io/github/actions/workflow/status/Heccdod/km-download-manager/publish.yml?label=build"></a>
+  <a href="https://github.com/Heccdod/km-download-manager/blob/master/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Heccdod/km-download-manager?color=3b82f6"></a>
 </p>
 
-<a href="https://github.com/Heccdod/km-download-manager/releases/latest" target="_blank">
+<p align="center">
+  <a href="https://github.com/Heccdod/km-download-manager/releases/latest" target="_blank">
     <img alt="KM Download Manager Banner" src="assets/banners/app_banner.png"/>
-</a>
+  </a>
+</p>
 
-## 简介 (Introduction)
+## 项目简介
 
-**KM Download Manager (KMDM)** 是基于开源项目 [AB Download Manager](https://github.com/amir1376/ab-download-manager) 深度优化与定制的跨平台高速下载管理器（Apache-2.0 协议）。
+**KM Download Manager (KMDM)** 是一款面向 Windows / Linux / macOS 的跨平台高速多线程下载管理器（基于 Kotlin Multiplatform & Compose Desktop 构建，遵循 Apache-2.0 协议）。
 
-针对日常下载与浏览器接管中的核心痛点进行了底层重构与增强，支持与原版 ABDM **并行共存**，互不冲突。
+本项目基于开源项目 **AB Download Manager** 进行了深度重构与功能进化，在**极速分片引擎、IDM 级计划任务、站点规则与并发限流、HLS/DASH 媒体嗅探与解密、浏览器扩展深度融合以及艺术主题定制**等维度完成了全面升级，同时保持独立数据目录与监听端口，支持与上游原版并行共存或一键无缝迁移。
 
-## 相对上游 ABDM 的核心增强与修复
+---
 
-- **极速启动下载（无需死等文件大小）**：默认解除“加载中禁用添加按钮”阻塞，首次打开弹窗跳过 500ms 防抖并异步提取兜底文件名；重构 HTTP 探针为短超时（`5s / 8s / 12s`）与 30s 单次结果复用缓存，修复服务端不支持 `Range` 或返回未知大小流时的异常中断，做到接近即时开下。
-- **彻底根治双弹窗与浏览器强劫持**：主程序端增加同链接已开弹窗置顶复用与 2.5s 防抖保护，并修复 IPC 启动竞态；配合 [KMDM 浏览器扩展](https://github.com/Heccdod/km-download-manager-browser-integration) 的 MV3 单出口接管与“先暂停后无损交还”机制，避免点一次弹出两个窗口，同时显著提升重定向及强校验站点接管成功率。
-- **彻底修复 Windows 保存目录错位**：引入严格绝对路径校验与规范化，设置页目录输入框改为本地草稿态（支持完整输入盘符后再校验提交），修复 Windows 分类目录大小写匹配同步问题，且用户手动指定目录后不会被延迟自动分类覆写。
-- **下载引擎深度提速（逼近 IDM 体验）**：
-  - 使用基于 `FileChannel` 的无锁并发定位写盘（512 KiB 分片独享写缓冲）取代单句柄全局同步锁。
-  - 移除每秒阻塞全部写线程的全局 `fsync`，大幅降低高并发磁盘抖动与元数据频繁刷盘开销。
-  - 无限速（`0L`）采用零锁快路径，提升网络读缓冲至 64 KiB，并将首次失败重试退避缩短至 250ms。
-  - 修复多线程中后期 Work-Stealing 调度丢失与状态竞态问题，并调优 OkHttp 连接池、Socket 接收缓冲与 30s 系统代理缓存。
-- **静默下载（仅提示）模式**：可在 **设置 → 浏览器集成** 中开启“静默下载（仅提示）”。开启后，浏览器劫持传入的下载任务会自动静默开始，不再弹出确认或进度大窗，而是在屏幕右下角弹出独立无边框不抢焦点的悬浮通知卡片（显示 **已进行下载 / 文件 / 下载地址**），鼠标悬停自动暂停 6 秒倒计时，点击卡片即可随时呼出下载窗口。
+## 十大核心强化特性
 
-## 独立隔离参数（可与原版共存）
+1. **IDM 级无锁高速下载引擎**
+   - 采用 `FileChannel` 并发定位写盘配合每分片 `512 KiB` 独立写缓冲，替代原版单句柄全局写锁，并移除每秒全局 `fsync` 阻塞。
+   - 无限速（`0L`）采用零锁快路径；读取缓冲提升至 `64 KiB`，首错退避缩短至 `250 ms`；修复中后期 Work-Stealing 竞态，并优化 OkHttp 连接池、Socket 接收缓冲与 `30 s` 系统代理缓存。
 
-| 项目 | KMDM 独立配置 |
+2. **极速启下与未知大小流式优化**
+   - 默认解除“加载中禁用添加按钮”，首次弹出添加窗口跳过 `500 ms` 防抖并异步提取兜底文件名。
+   - HTTP 探针采用短超时（`5s / 8s / 12s`）与 `30 s` 单次结果缓存复用；修复服务端不支持 `Range` 时的盲分片/未知大小流式下载中断问题。
+
+3. **根治双弹窗与浏览器强劫持机制**
+   - 桌面端同链接弹窗自动置顶复用（含 `2.5 s` 防抖）与 IPC 启动同步；配套 [KMDM 浏览器扩展](https://github.com/Heccdod/km-download-manager-browser-integration) 在 MV3 下收敛为单出口 `downloads.onCreated` 接管、`3 s` URL 去重与“先暂停后无损交还”策略，彻底根除双弹窗并覆盖重定向链、`cookieStoreId`、`Referer` 与 `filename*=`。
+
+4. **全能计划任务中心与右键单任务计划**
+   - 计划队列支持**每周循环 / 单次指定日期**、随软件启动自动开启队列、每队列最大重试次数，以及完成后**自动打开文件、退出 KMDM 或跨平台关机/休眠/睡眠（支持倒计时确认弹窗）**。
+   - 任务列表右键菜单新增「设置任务计划」，支持对等待中或**正在进行中的任务**单独设定延时/定时启动与暂停。
+
+5. **内嵌站点管理与引擎级并发限流**
+   - 新增「站点管理」面板，支持**精确域名 / 通配符 / 路径前缀**规则，统一配置网站账号密码、自定义 HTTP Header、User-Agent、线程数、限速及扩展捕获/浮动条开关。
+   - 引擎底层原生接入站内并发任务上限（`maxConcurrentDownloads`）：当某站点并发达到上限时，自动跳过并安全保留排队任务而不删除或报错，避免网盘/资源站触发风控封禁。
+
+6. **浏览器扩展深度融合与双向配置同步**
+   - 桌面端新增「配置」页面，将剪贴板监视、默认 UA 预设下拉、系统启动与托盘、文件后缀过滤、暂缓/强制捕获快捷键及媒体浮动条参数全部归并至桌面端管理，并经本地同步接口与 Chrome / Edge / Firefox 扩展实时双向对齐。
+   - 浏览器工具栏弹窗精简为「扩展总开关 + 当前站点快速规则（即时保存同步至 KMDM）+ 当前页嗅探媒体列表 + 一键下载本页全部链接」。
+
+7. **强力流媒体嗅探、HLS 解密与现代磨砂玻璃浮动条**
+   - 桌面端 HLS 引擎支持全程透传防盗链 Header/Cookie、Master Playlist 自动择优、`fMP4`（`#EXT-X-MAP`）与 **AES-128-CBC 分片解密**，批量添加页支持资源分类筛选。
+   - 扩展端采用 Shadow DOM 隔离的**现代磨砂玻璃媒体浮动条**（自适应浅/深色主题，支持完整/迷你双模式、拖拽移动、全屏自动隐藏），全面支持 HLS、MPEG-DASH（`.mpd`）、`Content-Range` 大文件精准识别及 DOM 媒体兜底嗅探。
+
+8. **四开关精细化通知与不抢焦点悬浮卡片**
+   - 将原版单一提示拆分为 4 个互不干扰的独立开关：「下载进度弹窗」「下载完成弹窗」「下载开始悬浮提示」「下载结束悬浮提示」。
+   - 桌面右下角独立无边框卡片不抢当前焦点，鼠标悬停暂停 `6 s` 自动隐藏倒计时，点击直接呼出任务窗口。
+
+9. **LX Music 美学一体主题与独立双栏主题编辑器**
+   - 换装全新 **V6-Neon《超频棱镜 · 曜石霓光》**全端品牌图标；内置 5 套一体艺术主题（水墨烟岚、静夜孤月、月华桂影、青岚微风、绯云暖灯）。
+   - 配备**独立可缩放双栏主题编辑器**（配色方案 18 槽位实时预览 + 主题背景支持导入本地图片、透明度/模糊度/可读性遮罩调节）与可自定义配色/图标的彩色功能栏。
+
+10. **ABDM 一键安全迁移与 Windows 路径可靠性加固**
+    - 内置一键从原版 ABDM 迁移工具，只读拷贝历史下载、分类与设置（端口自动由 `15151` 避让迁移至 `15152`），并在更改默认下载目录时支持跨盘迁移历史文件。
+    - 彻底修复 Windows 下路径错位与分类目录大小写匹配问题，升级默认 UA 至 Chrome/134 并优化 SemVer 更新检测与本地安装包热更新。
+
+---
+
+## 独立隔离参数（与原版互不冲突）
+
+| 项目 | KMDM 默认配置 |
 |---|---|
-| 应用名称 / 可执行名 | `KM Download Manager` / `KMDownloadManager` |
+| 应用名称 / 可执行文件 | `KM Download Manager` / `KMDownloadManager` |
 | 配置与数据目录 | `~/.kmdm` |
 | 默认下载保存目录 | `~/Downloads/KMDM` |
 | 本地集成监听端口 | `15152` |
 | Native Messaging ID | `com.kmdownloadmanager` |
 
-> ⚠️ **注意**：因独立监听端口为 `15152` 且 Native Messaging ID 为 `com.kmdownloadmanager`，请务必搭配使用配套的 [KM Download Manager Browser Integration](https://github.com/Heccdod/km-download-manager-browser-integration) 扩展，不要使用原版应用商店中的旧扩展。
+> ⚠️ 请务必搭配配套的 [KM Download Manager Browser Integration](https://github.com/Heccdod/km-download-manager-browser-integration) 扩展使用，切勿混用商店版原版扩展。
 
-## 安装方式 (Installation)
+---
 
-### 下载安装包
+## 界面预览 (Screenshots)
 
-前往 [GitHub Releases](https://github.com/Heccdod/km-download-manager/releases/latest) 下载对应系统（Windows / Linux / macOS）的安装包或绿色压缩包。
+> 注：以下预览图位已切换为 KMDM 全新结构路径，待补拍最新版真实界面截图后直接覆盖对应路径文件即可展示。
 
-### Linux 一键安装脚本
+<div align="center">
 
+<!-- 待补拍真实截图 1：主界面深色/艺术主题（推荐 1280×800） -->
+<!-- <img alt="KMDM Home Dark" src="docs/images/screenshots/kmdm-home-dark.png" width="88%"> -->
+
+<!-- 待补拍真实截图 2：主界面浅色/艺术主题（推荐 1280×800） -->
+<!-- <img alt="KMDM Home Light" src="docs/images/screenshots/kmdm-home-light.png" width="88%"> -->
+
+<!-- 待补拍真实截图 3：高速多线程下载进度窗口（推荐 860×560） -->
+<!-- <img alt="KMDM Download Progress" src="docs/images/screenshots/kmdm-download-progress.png" width="76%"> -->
+
+<!-- 待补拍真实截图 4：独立可缩放双栏主题与背景编辑器（推荐 1100×720） -->
+<!-- <img alt="KMDM Theme & Backdrop Editor" src="docs/images/screenshots/kmdm-theme-editor.png" width="84%"> -->
+
+<!-- 待补拍真实截图 5：设置「配置 / 站点管理 / 计划任务」界面（推荐 1000×680） -->
+<!-- <img alt="KMDM Configuration & Site Manager" src="docs/images/screenshots/kmdm-settings-config.png" width="84%"> -->
+
+</div>
+
+---
+
+## 安装与使用
+
+### 1. 桌面端主程序
+前往 [GitHub Releases](https://github.com/Heccdod/km-download-manager/releases/latest) 下载对应平台（Windows / Linux / macOS）的安装包或绿色免安装压缩包。
+
+Linux 一键安装脚本：
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/Heccdod/km-download-manager/master/scripts/install.sh)
 ```
 
-### 配套浏览器扩展
+### 2. 配套浏览器扩展
+前往 [km-download-manager-browser-integration Releases](https://github.com/Heccdod/km-download-manager-browser-integration/releases/latest)（或仓库本地编译产物 `dist/chrome.zip`、`dist/firefox.zip`）获取扩展包并在浏览器扩展页加载启用，首次连接后将自动与 KMDM 桌面端完成配置与站点规则同步。
 
-请前往 [km-download-manager-browser-integration Releases](https://github.com/Heccdod/km-download-manager-browser-integration/releases/latest) 下载 `chrome.zip`（Chrome / Edge 等 Chromium 内核浏览器）或 `firefox.zip`（Firefox）进行本地安装。
+---
 
-## 界面预览 (Screenshots)
-
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/screenshots/app-home_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/screenshots/app-home_light.png">
-  <img alt="App Home Section" src="./assets/screenshots/app-home_dark.png">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/screenshots/app-download_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/screenshots/app-download_light.png">
-  <img alt="App Download Section" src="./assets/screenshots/app-download_dark.png">
-</picture>
-</div>
-
-## 相关仓库 (Repositories)
+## 相关仓库
 
 | 仓库 | 说明 |
 |---|---|
-| [Main Application](https://github.com/Heccdod/km-download-manager)（当前仓库） | **KM Download Manager** 桌面主程序 |
-| [Browser Integration](https://github.com/Heccdod/km-download-manager-browser-integration) | **KMDM** 配套浏览器扩展（Chrome / Edge / Firefox） |
+| [km-download-manager](https://github.com/Heccdod/km-download-manager) | **KM Download Manager** 桌面主程序（当前仓库） |
+| [km-download-manager-browser-integration](https://github.com/Heccdod/km-download-manager-browser-integration) | **KMDM** 配套浏览器扩展（Chrome / Edge / Firefox） |
 
-## 从源码构建 (Build From Source)
+---
+
+## 从源码构建
 
 1. 克隆本仓库。
-2. 下载并配置 [JetBrains Runtime (JBR 25)](https://github.com/JetBrains/JetBrainsRuntime/releases)，并将其加入 `PATH` 或设置 `JAVA_HOME` 环境变量。
-3. 在项目根目录执行以下命令打包桌面发行版：
-
+2. 安装 **JetBrains Runtime (JBR 25)** 并配置 `JAVA_HOME` 或加入系统 `PATH`。
+3. 在仓库根目录执行打包命令：
    ```bash
-   ./gradlew createReleaseFolderForCi
+   ./gradlew createReleaseDistributable
    ```
+   （或使用 CI 聚合任务 `./gradlew createReleaseFolderForCi`）
 
-4. 构建产物输出路径：
+> 完整 CI 自动化工作流配置可参考 [publish.yml](./.github/workflows/publish.yml)。
 
-   ```text
-   <project_dir>/build/ci-release
-   ```
+---
 
-> CI 自动化打包配置可参考 [publish.yml](./.github/workflows/publish.yml)。
+## 致谢与开源协议
 
-## 问题反馈与致谢 (Issues & Credits)
-
-- 遇到任何 Bug 或有功能建议，欢迎在 [GitHub Issues](https://github.com/Heccdod/km-download-manager/issues) 提交反馈。
-- 本项目基于 [amir1376/ab-download-manager](https://github.com/amir1376/ab-download-manager) 开发，遵循 [Apache-2.0 License](./LICENSE) 开源协议，感谢原作者及所有开源贡献者的卓越工作。
+- 本项目基于 [amir1376/ab-download-manager](https://github.com/amir1376/ab-download-manager) 进行二次开发与深度强化，衷心感谢原作者 AmirHossein Abdolmotallebi 及所有上游开源贡献者的卓越奠基工作。
+- 本项目遵循 [Apache-2.0 License](./LICENSE) 开源协议。

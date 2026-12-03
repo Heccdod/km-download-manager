@@ -42,7 +42,8 @@ class HttpDownloadJob(
 ) {
     val listDb by downloadManager::dlListDb
     val partListDb by downloadManager::partListDb
-    private val parts: MutableList<RangedPart> = mutableListOf()
+    @Volatile
+    private var parts: List<RangedPart> = emptyList()
     private lateinit var destination: SimpleDownloadDestination
     override fun getDestination(): DownloadDestination {
         return destination
@@ -57,8 +58,10 @@ class HttpDownloadJob(
     override suspend fun actualBoot() {
         initializeDestination()
         loadPartState()
-        supportsConcurrent = when (getParts().size) {
-            in 2..Int.MAX_VALUE -> true
+        val loadedParts = getParts()
+        supportsConcurrent = when {
+            loadedParts.size >= 2 -> true
+            loadedParts.size == 1 && !loadedParts.first().isBlind && loadedParts.first().howMuchProceed() > 0L -> true
             else -> null
         }
         applySpeedLimit()
@@ -76,13 +79,15 @@ class HttpDownloadJob(
     }
 
     private fun setParts(list: List<RangedPart>) {
-        this.parts.clear()
-        list.forEach {
+        val snapshot = list.toList()
+        snapshot.forEach {
             if (it.isCompleted) {
                 it.statusFlow.update { PartDownloadStatus.Completed }
             }
         }
-        this.parts.addAll(list)
+        synchronized(partSplitLock) {
+            this.parts = snapshot
+        }
     }
 
     val itemSaveLock = Mutex()
@@ -287,6 +292,8 @@ class HttpDownloadJob(
             onPreferredConnectionCountChanged()
         }
         if (previousItem.link != downloadItem.link) {
+            // 更换下载直链时清理旧 ETag，避免误因 CDN 节点或新链路 ETag 不同中断续传
+            downloadItem.serverETag = null
             onLinkChanged()
         }
         applySpeedLimit()
@@ -391,8 +398,7 @@ class HttpDownloadJob(
                                         val newPart = i.splitPart()
                                         if (newPart != null) {
 //                                        println("a part split")
-                                            parts.add(newPart)
-                                            parts.sortBy { it.from }
+                                            parts = (parts + newPart).sortedBy { it.from }
                                             return getOrCreatePartDownloader(newPart)
                                         }
                                     }
@@ -490,7 +496,7 @@ class HttpDownloadJob(
     ) {
         //moving to the main scope and request to cancel activeDownload scope!
         scope.launch {
-            if (isInFirstResume && failedDownloadTries == 0 && shouldRetryIfInitialFailed()) {
+            if (isInFirstResume && failedDownloadTries == 0 && !shouldRetryIfInitialFailed()) {
                 if (ExceptionUtils.isNetworkError(e) || ExceptionUtils.isResponseError(e)) {
                     pause(e)
                     return@launch
@@ -779,8 +785,8 @@ class HttpDownloadJob(
     }
 
     fun getParts(): List<RangedPart> {
-        //Make a copy because of CMException
-        return parts.toList()
+        // 已替换为不可变快照引用，直接返回即可无并发修改风险
+        return parts
     }
 
     override fun reloadSettings() {

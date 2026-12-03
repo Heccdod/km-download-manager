@@ -11,6 +11,8 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * 浏览器扩展同步配置的桌面持久化存储（支持乐观并发 revision 校验、桌面主动修改与响应式 Flow）
@@ -45,7 +47,7 @@ class ExtensionSyncStorage(
     fun updateProfile(request: UpdateExtensionSyncRequest): Pair<Boolean, StoredExtensionSyncPayload> {
         synchronized(lock) {
             val current = getOrLoadLocked()
-            val noConflict = current.revision == 0L || request.force || request.baseRevision >= current.revision
+            val noConflict = current.revision == 0L || request.force || request.baseRevision == current.revision
             if (!noConflict) {
                 return true to current
             }
@@ -124,9 +126,19 @@ class ExtensionSyncStorage(
         val encoded = json.encodeToString(payload)
         val tempFile = File(file.parentFile, "${file.name}.tmp")
         tempFile.writeText(encoded)
-        if (!tempFile.renameTo(file)) {
-            file.writeText(encoded)
-            tempFile.delete()
+        try {
+            Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: Exception) {
+            Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
         }
     }
 }

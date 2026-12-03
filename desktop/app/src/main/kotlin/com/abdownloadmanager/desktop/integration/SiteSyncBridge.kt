@@ -20,6 +20,8 @@ class SiteSyncBridge(
     private val extensionSyncStorage: ExtensionSyncStorage,
 ) {
     private val suppressLoop = AtomicBoolean(false)
+    @Volatile
+    private var lastAppliedFromExtension: List<PerHostSettingsItem>? = null
 
     fun boot() {
         // 初始化时确保现有桌面端站点规则已反映到 sync profile（不破坏扩展其它字段）
@@ -27,7 +29,8 @@ class SiteSyncBridge(
 
         perHostSettingsManager.settingsFlow
             .onEach { list ->
-                if (!suppressLoop.get()) {
+                if (!suppressLoop.get() && list != lastAppliedFromExtension) {
+                    lastAppliedFromExtension = null
                     pushDesktopSitesToSyncStorage(list)
                 }
             }
@@ -37,6 +40,10 @@ class SiteSyncBridge(
     private fun pushDesktopSitesToSyncStorage(items: List<PerHostSettingsItem>) {
         val projected = items.map { it.toSyncedRule() }
         val currentStored = extensionSyncStorage.getState()
+        if (currentStored.profile == null && projected.isEmpty()) {
+            // 全新配置且尚无桌面站点规则时保持 revision = 0，避免首次配对触发 409 冲突
+            return
+        }
         if (currentStored.profile?.siteRules == projected) {
             return
         }
@@ -70,7 +77,8 @@ class SiteSyncBridge(
                 PerHostSettingsItem(
                     host = synced.host.trim(),
                     username = synced.username,
-                    password = synced.password,
+                    // 同步报文已脱敏为 null 时保留桌面原有密码，仅在扩展明确新传非空密码时更新
+                    password = synced.password?.takeIf { it.isNotBlank() } ?: existing?.password,
                     userAgent = synced.userAgent,
                     threadCount = synced.threadCount,
                     speedLimit = synced.speedLimit,
@@ -93,6 +101,7 @@ class SiteSyncBridge(
 
         suppressLoop.set(true)
         try {
+            lastAppliedFromExtension = finalList
             perHostSettingsManager.setSettingsData(finalList)
         } finally {
             suppressLoop.set(false)
@@ -102,7 +111,9 @@ class SiteSyncBridge(
     private fun PerHostSettingsItem.toSyncedRule(): SyncedSiteRule = SyncedSiteRule(
         host = host,
         username = username,
-        password = password,
+        password = null,
+        hasPassword = !password.isNullOrBlank(),
+        hasCustomHeaders = !customHeaders.isNullOrEmpty(),
         userAgent = userAgent,
         threadCount = threadCount,
         maxConcurrentDownloads = maxConcurrentDownloads,

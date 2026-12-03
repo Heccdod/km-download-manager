@@ -108,6 +108,11 @@ class AbdmMigrationComponent(
         if (_isMigrating.value) return
         val currentInspection = _inspection.value ?: return
         if (!currentInspection.isValidAbdmDir) return
+        if (currentInspection.isAbdmLikelyRunning) {
+            _statusMessage.value = "检测到原版 ABDM 正在运行，请先完全退出原版 ABDM 后再执行迁移，避免配置或任务状态损坏。"
+            _isErrorMessage.value = true
+            return
+        }
 
         _isMigrating.value = true
         _statusMessage.value = null

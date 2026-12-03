@@ -6,6 +6,7 @@ import ir.amirab.util.desktop.poweraction.PowerActionConfig
 import com.abdownloadmanager.desktop.pages.poweractionalert.PowerActionComponent
 import com.abdownloadmanager.desktop.storage.DesktopExtraQueueSettings
 import com.abdownloadmanager.shared.storage.IExtraQueueSettingsStorage
+import com.abdownloadmanager.shared.util.DownloadSystem
 import com.abdownloadmanager.shared.util.onqueuecompletion.OnQueueCompletionActionProvider
 import com.abdownloadmanager.shared.util.onqueuecompletion.OnQueueEventAction
 import ir.amirab.util.osfileutil.FileUtils
@@ -19,6 +20,7 @@ class DesktopOnQueueEventActionProvider(
     // 延迟注入避免 Koin 图初始化阶段出现循环依赖
     private val powerActionManager: PowerActionManager by inject()
     private val appComponent: AppComponent by inject()
+    private val downloadSystem: DownloadSystem by inject()
 
     override suspend fun getOnQueueEventActions(queueId: Long): List<OnQueueEventAction> {
         return desktopExtraQueueSettingsStorage.getExtraQueueSettings(queueId).let { settings ->
@@ -35,10 +37,11 @@ class DesktopOnQueueEventActionProvider(
                         PowerActionOnQueueFinishOrTimeEnd(
                             powerActionManager,
                             powerAction,
+                            downloadSystem,
                         )
                     )
                 } else if (settings.exitAppOnFinish) {
-                    add(ExitAppOnQueueFinish(appComponent))
+                    add(ExitAppOnQueueFinish(appComponent, downloadSystem))
                 }
             }
         }
@@ -60,12 +63,15 @@ class OpenFileOnQueueFinish(
 
 class ExitAppOnQueueFinish(
     private val appComponent: AppComponent,
+    private val downloadSystem: DownloadSystem,
 ) : OnQueueEventAction {
     override suspend fun onQueueCompleted(queueId: Long) {
+        if (downloadSystem.downloadManager.getActiveCount() > 0) return
         appComponent.exitApp()
     }
 
     override suspend fun onQueueEndTimeReached(queueId: Long) {
+        if (downloadSystem.downloadManager.getActiveCount() > 0) return
         appComponent.exitApp()
     }
 }
@@ -73,8 +79,10 @@ class ExitAppOnQueueFinish(
 class PowerActionOnQueueFinishOrTimeEnd(
     private val powerActionManager: PowerActionManager,
     private val powerActionConfig: PowerActionConfig,
+    private val downloadSystem: DownloadSystem,
 ) : OnQueueEventAction {
     override suspend fun onQueueCompleted(queueId: Long) {
+        if (downloadSystem.downloadManager.getActiveCount() > 0) return
         powerActionManager.initiatePowerAction(
             powerActionConfig,
             PowerActionComponent.PowerActionReason.QueueWorkFinished
@@ -82,6 +90,7 @@ class PowerActionOnQueueFinishOrTimeEnd(
     }
 
     override suspend fun onQueueEndTimeReached(queueId: Long) {
+        if (downloadSystem.downloadManager.getActiveCount() > 0) return
         powerActionManager.initiatePowerAction(
             powerActionConfig,
             PowerActionComponent.PowerActionReason.QueueEndTimeReached

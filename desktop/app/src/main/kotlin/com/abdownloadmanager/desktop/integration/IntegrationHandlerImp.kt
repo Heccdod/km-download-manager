@@ -89,14 +89,17 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
         val stored = extensionSyncStorage.getState()
         return SyncConfigResponse(
             desktop = buildDesktopSyncState(),
-            extensionProfile = stored.profile,
+            extensionProfile = sanitizeProfileForHttp(stored.profile),
             revision = stored.revision,
             updatedAtEpochMs = stored.updatedAtEpochMs,
         )
     }
 
     override fun updateSyncConfig(request: UpdateExtensionSyncRequest): UpdateSyncConfigResult {
-        val (conflict, stored) = extensionSyncStorage.updateProfile(request)
+        val sanitizedRequest = request.copy(
+            profile = sanitizeProfileForHttp(request.profile) ?: request.profile,
+        )
+        val (conflict, _) = extensionSyncStorage.updateProfile(sanitizedRequest)
         if (!conflict) {
             siteSyncBridge.onExtensionProfilePushed(
                 pushedSiteRules = request.profile.siteRules,
@@ -109,11 +112,26 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
             conflict = conflict,
             response = SyncConfigResponse(
                 desktop = buildDesktopSyncState(),
-                extensionProfile = latest.profile,
+                extensionProfile = sanitizeProfileForHttp(latest.profile),
                 revision = latest.revision,
                 updatedAtEpochMs = latest.updatedAtEpochMs,
             ),
         )
+    }
+
+    private fun sanitizeProfileForHttp(profile: ExtensionSyncProfile?): ExtensionSyncProfile? {
+        profile ?: return null
+        val desktopByKey = perHostSettingsManager.getStorageData()
+            .associateBy { PerHostSettingsManager.normalizePattern(it.host) }
+        val sanitizedRules = profile.siteRules.map { rule ->
+            val desktopItem = desktopByKey[PerHostSettingsManager.normalizePattern(rule.host)]
+            rule.copy(
+                password = null,
+                hasPassword = rule.hasPassword || !rule.password.isNullOrBlank() || !desktopItem?.password.isNullOrBlank(),
+                hasCustomHeaders = rule.hasCustomHeaders || !desktopItem?.customHeaders.isNullOrEmpty(),
+            )
+        }
+        return profile.copy(siteRules = sanitizedRules)
     }
 
     override suspend fun addDownload(task: NewDownloadTask): Long {

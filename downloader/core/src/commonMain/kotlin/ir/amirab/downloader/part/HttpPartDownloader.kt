@@ -6,6 +6,7 @@ import ir.amirab.downloader.connection.response.HttpResponseInfo
 import ir.amirab.downloader.connection.response.expectSuccess
 import ir.amirab.downloader.destination.DestWriter
 import ir.amirab.downloader.downloaditem.http.IHttpDownloadCredentials
+import ir.amirab.downloader.exception.FileChangedException
 import ir.amirab.downloader.exception.ServerPartIsNotTheSameAsWeExpectException
 import ir.amirab.downloader.utils.speedlimiter.SpeedLimiter
 import kotlinx.coroutines.CancellationException
@@ -108,6 +109,23 @@ class HttpPartDownloader(
         if (stop || !currentCoroutineContext().isActive) {
             conn.close()
             throw CancellationException()
+        }
+        if (strictMode && conn.responseInfo.isWebPage) {
+            conn.close()
+            throw FileChangedException.GotAWebPage()
+        }
+        if (strictMode && partCopy.current > 0L) {
+            val rangeStart = conn.responseInfo.contentRange?.range?.first
+            if (!conn.responseInfo.isPartial || rangeStart != partCopy.current) {
+                val actualLen = conn.contentLength.takeIf { it != -1L }
+                conn.close()
+                throw ServerPartIsNotTheSameAsWeExpectException(
+                    start = partCopy.current,
+                    end = partCopy.to,
+                    expectedLength = partCopy.remainingLength,
+                    actualLength = actualLen,
+                )
+            }
         }
         val contentLength = conn.contentLength.let {
             if (it == -1L) {

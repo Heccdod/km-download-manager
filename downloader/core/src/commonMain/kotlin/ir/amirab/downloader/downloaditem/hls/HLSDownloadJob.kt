@@ -236,12 +236,13 @@ class HLSDownloadJob(
     }
 
     fun onLinkChanged() {
+        resolvedPlaylistUrl = null
+        clearPartDownloaderList()
         scope.launch {
             if (activeDownloadScope?.isActive == true) {
                 pause()
                 resume()
             }
-
         }
     }
 
@@ -367,7 +368,7 @@ class HLSDownloadJob(
     ) {
         //moving to the main scope and request to cancel activeDownload scope!
         scope.launch {
-            if (isInFirstResume && failedDownloadTries == 0 && shouldRetryIfInitialFailed()) {
+            if (isInFirstResume && failedDownloadTries == 0 && !shouldRetryIfInitialFailed()) {
                 if (ExceptionUtils.isNetworkError(e) || ExceptionUtils.isResponseError(e)) {
                     pause(e)
                     return@launch
@@ -547,6 +548,10 @@ class HLSDownloadJob(
     ) {
         if (parts.isEmpty()) {
             initialParts()
+        } else if (resolvedPlaylistUrl == null && parts.any { !HttpUrlUtils.isValidUrl(it.link) }) {
+            // 重启恢复时若历史分片仍为相对路径，先重新解析一次清单获取有效的 resolvedPlaylistUrl
+            val response = HLSResponseInfo.fetchResolvedPlaylist(client, downloadItem)
+            resolvedPlaylistUrl = response.resolvedPlaylistUrl
         }
         // at this point we have all the parts we need either by hitting remote or they are already in destination
         // before proceed we should check the downloaded parts and remove the "isCompleted" flag if they are missing
@@ -588,9 +593,10 @@ class HLSDownloadJob(
             } else {
                 null
             }
+            val resolvedSegmentLink = baseParsed.resolve(segment.uri())?.toString() ?: segment.uri()
             MediaSegment(
                 segmentIndex = rawSeq + indexOffset,
-                link = segment.uri(),
+                link = resolvedSegmentLink,
                 duration = segment.duration(),
                 keyUri = resolvedKeyUri,
                 keyIvHex = ivHex,
@@ -599,10 +605,24 @@ class HLSDownloadJob(
 
         val newParts = if (firstInitMap != null) {
             val initLink = baseParsed.resolve(firstInitMap.uri())?.toString() ?: firstInitMap.uri()
+            val firstSegment = segments.firstOrNull()
+            val initKey = firstSegment?.segmentKeys()?.lastOrNull { it.method() != KeyMethod.NONE }
+                ?.takeIf { it.method() == KeyMethod.AES_128 && it.uri().isPresent }
+            val initKeyUri = initKey?.uri()?.orElse(null)?.let { uriStr ->
+                baseParsed.resolve(uriStr)?.toString() ?: uriStr
+            }
+            val initIvHex = if (initKeyUri != null) {
+                initKey.iv().orElse(null)
+                    ?: ("0x" + playlist.mediaSequence().toString(16).padStart(32, '0'))
+            } else {
+                null
+            }
             val initSeg = MediaSegment(
                 segmentIndex = playlist.mediaSequence(),
                 link = initLink,
                 duration = 0.0,
+                keyUri = initKeyUri,
+                keyIvHex = initIvHex,
             )
             listOf(initSeg) + mediaSegments
         } else {
@@ -634,6 +654,7 @@ class HLSDownloadJob(
             }
             newPartsToSave.add(newPartToAdd)
         }
+        setParts(newPartsToSave)
     }
 
     private suspend fun initialParts(): HLSResponseInfo {

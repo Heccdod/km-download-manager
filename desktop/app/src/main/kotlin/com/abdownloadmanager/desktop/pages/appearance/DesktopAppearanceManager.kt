@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class EffectiveBackgroundRenderState(
     val bitmap: ImageBitmap?,
@@ -111,6 +112,12 @@ class DesktopAppearanceManager(
         observeThemeBackdropChanges()
         refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
         refreshToolbarIconsAsync(_config.value)
+    }
+
+    private val presetThumbnailsRequested = AtomicBoolean(false)
+
+    fun ensurePresetThumbnailsLoaded() {
+        if (!presetThumbnailsRequested.compareAndSet(false, true)) return
         preloadPresetThumbnailsAsync()
     }
 
@@ -150,9 +157,9 @@ class DesktopAppearanceManager(
         return loaded.copy(
             backgroundMode = normalizedMode,
             selectedPresetId = validPreset?.id ?: BUILTIN_BACKGROUND_PRESETS.first().id,
-            backgroundOpacity = loaded.backgroundOpacity.coerceIn(0f, 1f),
-            backgroundBlurRadiusDp = loaded.backgroundBlurRadiusDp.coerceIn(0f, 32f),
-            backgroundReadabilityOverlay = loaded.backgroundReadabilityOverlay.coerceIn(0f, 0.85f),
+            backgroundOpacity = loaded.backgroundOpacity.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.45f,
+            backgroundBlurRadiusDp = loaded.backgroundBlurRadiusDp.takeIf { it.isFinite() }?.coerceIn(0f, 32f) ?: 0f,
+            backgroundReadabilityOverlay = loaded.backgroundReadabilityOverlay.takeIf { it.isFinite() }?.coerceIn(0f, 0.85f) ?: 0.18f,
         )
     }
 
@@ -418,7 +425,7 @@ class DesktopAppearanceManager(
         scope.launch(Dispatchers.IO) {
             val loaded = buildMap {
                 BUILTIN_BACKGROUND_PRESETS.forEach { preset ->
-                    CustomIconLoader.loadResourceBitmap(preset.resourcePath)?.let { bmp ->
+                    CustomIconLoader.loadResourceThumbnailBitmap(preset.resourcePath, maxDimensionPx = 320)?.let { bmp ->
                         put(preset.id, bmp)
                     }
                 }

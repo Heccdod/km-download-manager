@@ -41,10 +41,10 @@ class OkioCustomizedThrottler internal constructor(
 ) {
     @Volatile
     private var bytesPerSecond: Long = 0L
-    private var waitByteCount: Long = 32 * 1024 // 32 KiB.
+    private var waitByteCount: Long = 8 * 1024 // 8 KiB.
     private var maxByteCount: Long = 512 * 1024 // 512 KiB.
 
-    val lock: ReentrantLock = ReentrantLock()
+    val lock: ReentrantLock = ReentrantLock(true)
     val condition: Condition = lock.newCondition()
 
     constructor() : this(allocatedUntil = System.nanoTime())
@@ -130,13 +130,28 @@ class OkioCustomizedThrottler internal constructor(
 
     private fun Long.bytesToNanos() = this * 1_000_000_000L / bytesPerSecond
 
+    internal fun refund(unusedBytes: Long) {
+        if (unusedBytes <= 0L || bytesPerSecond == 0L) return
+        lock.withLock {
+            if (bytesPerSecond == 0L) return
+            allocatedUntil = maxOf(System.nanoTime(), allocatedUntil - unusedBytes.bytesToNanos())
+            condition.signalAll()
+        }
+    }
+
     /** Create a Source which honors this Throttler.  */
     fun source(source: Source): Source {
         return object : ForwardingSource(source) {
             override fun read(sink: Buffer, byteCount: Long): Long {
                 try {
-                    val toRead = take(byteCount)
-                    return super.read(sink, toRead)
+                    val capped = minOf(byteCount, maxByteCount)
+                    val toRead = take(capped)
+                    val actualRead = super.read(sink, toRead)
+                    val consumed = if (actualRead > 0L) actualRead else 0L
+                    if (consumed < toRead) {
+                        refund(toRead - consumed)
+                    }
+                    return actualRead
                 } catch (e: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw InterruptedIOException("interrupted")

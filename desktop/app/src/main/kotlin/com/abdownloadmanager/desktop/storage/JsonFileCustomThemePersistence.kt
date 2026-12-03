@@ -6,7 +6,12 @@ import com.abdownloadmanager.shared.ui.theme.CustomThemeStorePayload
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * 基于桌面 JSON 文件的自定义与覆盖主题持久化实现。
@@ -17,11 +22,20 @@ class JsonFileCustomThemePersistence(
 ) : CustomThemePersistence {
     override fun load(): List<CustomThemeEntry> {
         if (!file.exists() || !file.isFile) return emptyList()
+        val content = runCatching { file.readText() }.getOrNull().orEmpty()
+        if (content.isBlank()) return emptyList()
+
         return runCatching {
-            val content = file.readText()
-            if (content.isBlank()) return emptyList()
             json.decodeFromString<CustomThemeStorePayload>(content).themes
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            // 若部分自定义主题条目损坏，则逐条降级解析，保住其余有效主题
+            runCatching {
+                val root = json.parseToJsonElement(content).jsonObject
+                root["themes"]?.jsonArray?.mapNotNull { elem ->
+                    runCatching { json.decodeFromJsonElement<CustomThemeEntry>(elem) }.getOrNull()
+                }.orEmpty()
+            }.getOrDefault(emptyList())
+        }
     }
 
     override fun save(entries: List<CustomThemeEntry>) {
@@ -29,9 +43,19 @@ class JsonFileCustomThemePersistence(
         val encoded = json.encodeToString(CustomThemeStorePayload(themes = entries))
         val tempFile = File(file.parentFile, "${file.name}.tmp")
         tempFile.writeText(encoded)
-        if (!tempFile.renameTo(file)) {
-            file.writeText(encoded)
-            tempFile.delete()
+        try {
+            Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: Exception) {
+            Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
         }
     }
 }

@@ -90,11 +90,18 @@ data class HLSResponseInfo(
                         .resolve(bestVariant.uri())
                         ?.toString()
                         ?: throw BadHLSResponseException("invalid variant URI: ${bestVariant.uri()}")
+                    val sameOrigin = runCatching {
+                        val a = java.net.URI(responseInfo.requestUrl)
+                        val b = java.net.URI(resolvedUri)
+                        a.scheme.equals(b.scheme, ignoreCase = true) &&
+                            a.host.equals(b.host, ignoreCase = true) &&
+                            a.port == b.port
+                    }.getOrDefault(false)
                     currentCreds = HttpDownloadCredentials(
                         link = resolvedUri,
-                        headers = currentCreds.headers,
-                        username = currentCreds.username,
-                        password = currentCreds.password,
+                        headers = if (sameOrigin) currentCreds.headers else null,
+                        username = if (sameOrigin) currentCreds.username else null,
+                        password = if (sameOrigin) currentCreds.password else null,
                         downloadPage = currentCreds.downloadPage,
                         userAgent = currentCreds.userAgent,
                     )

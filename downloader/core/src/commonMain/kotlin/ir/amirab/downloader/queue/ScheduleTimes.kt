@@ -83,10 +83,19 @@ data class ScheduleTimes(
 
     }
 
-    private fun resolveOnceTimeOrNull(targetTime: LocalTime, nowMs: Long): Long? {
+    private fun isOvernightWindow(): Boolean {
+        return enabledStartTime && enabledEndTime && endTime <= startTime
+    }
+
+    private fun resolveOnceTimeOrNull(
+        targetTime: LocalTime,
+        nowMs: Long,
+        dayOffset: Int = 0,
+    ): Long? {
         val dateStr = oneTimeDate?.trim().takeIf { !it.isNullOrEmpty() } ?: return null
         val parsedDate = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: return null
-        val targetMs = LocalDateTime(parsedDate, targetTime)
+        val effectiveDate = if (dayOffset == 0) parsedDate else parsedDate.plus(dayOffset, DateTimeUnit.DAY)
+        val targetMs = LocalDateTime(effectiveDate, targetTime)
             .toInstant(TimeZone.currentSystemDefault())
             .toEpochMilliseconds()
         return targetMs.takeIf { it > nowMs }
@@ -100,9 +109,10 @@ data class ScheduleTimes(
     }
 
     fun getNextStopEpochMillisOrNull(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long? {
+        val overnightDayOffset = if (isOvernightWindow()) 1 else 0
         return when (scheduleMode) {
             ScheduleMode.WEEKLY -> getNearestTimeToStop(nowMs)
-            ScheduleMode.ONCE -> resolveOnceTimeOrNull(endTime, nowMs)
+            ScheduleMode.ONCE -> resolveOnceTimeOrNull(endTime, nowMs, dayOffset = overnightDayOffset)
         }
     }
 
@@ -124,17 +134,34 @@ data class ScheduleTimes(
 
     fun getNearestTimeToStop(nowMs: Long = Clock.System.now().toEpochMilliseconds()): Long {
         val stopTime = this.endTime
-        val now = kotlin.time.Instant.fromEpochMilliseconds(nowMs)
-        val nextTime = now
+        val tz = TimeZone.currentSystemDefault()
+        val nowInstant = kotlin.time.Instant.fromEpochMilliseconds(nowMs)
+        val today = nowInstant.toLocalDateTime(tz).date
+
+        if (isOvernightWindow()) {
+            // 跨午夜窗口：从昨天开始（可能今早才停止）到未来 7 天开始，取首个未到达的“次日 endTime”
+            for (startOffset in -1..7) {
+                val startDate = today.plus(startOffset, DateTimeUnit.DAY)
+                if (containsThisDay(startDate.dayOfWeek)) {
+                    val stopDate = startDate.plus(1, DateTimeUnit.DAY)
+                    val stopMs = LocalDateTime(stopDate, stopTime).toInstant(tz).toEpochMilliseconds()
+                    if (stopMs > nowMs) {
+                        return stopMs
+                    }
+                }
+            }
+        }
+
+        val nextTime = nowInstant
             .plus(
                 getNearestDayOfWork(stopTime, nowMs),
                 DateTimeUnit.DAY,
-                TimeZone.currentSystemDefault()
+                tz
             )
-            .toLocalDateTime(TimeZone.currentSystemDefault())
+            .toLocalDateTime(tz)
             .let {
                 LocalDateTime(it.date, stopTime)
-            }.toInstant(TimeZone.currentSystemDefault())
+            }.toInstant(tz)
         return nextTime.toEpochMilliseconds()
     }
 }

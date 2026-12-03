@@ -110,9 +110,9 @@ data class CustomThemeEntry(
             isLight = isLight,
             backgroundPresetId = backgroundPresetId,
             customBackgroundPath = customBackgroundPath,
-            backgroundOpacity = backgroundOpacity,
-            backgroundBlurRadiusDp = backgroundBlurRadiusDp,
-            backgroundReadabilityOverlay = backgroundReadabilityOverlay,
+            backgroundOpacity = backgroundOpacity?.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+            backgroundBlurRadiusDp = backgroundBlurRadiusDp?.takeIf { it.isFinite() }?.coerceIn(0f, 32f),
+            backgroundReadabilityOverlay = backgroundReadabilityOverlay?.takeIf { it.isFinite() }?.coerceIn(0f, 0.85f),
         )
     }
 

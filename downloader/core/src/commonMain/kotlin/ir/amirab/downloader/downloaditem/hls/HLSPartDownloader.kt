@@ -3,9 +3,11 @@ package ir.amirab.downloader.downloaditem.hls
 import ir.amirab.downloader.connection.Connection
 import ir.amirab.downloader.connection.HttpDownloaderClient
 import ir.amirab.downloader.connection.response.HttpResponseInfo
+import ir.amirab.downloader.connection.response.expectSuccess
 import ir.amirab.downloader.destination.DestWriter
 import ir.amirab.downloader.downloaditem.http.HttpDownloadCredentials
 import ir.amirab.downloader.downloaditem.http.IHttpBasedDownloadCredentials
+import ir.amirab.downloader.exception.FileChangedException
 import ir.amirab.downloader.part.MediaSegment
 import ir.amirab.downloader.part.PartDownloader
 import ir.amirab.util.HttpUrlUtils
@@ -13,6 +15,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import ir.amirab.downloader.utils.speedlimiter.SpeedLimiter
 import okio.buffer
+import java.io.EOFException
+import java.net.URI
 import kotlin.coroutines.cancellation.CancellationException
 
 class HLSPartDownloader(
@@ -41,11 +45,12 @@ class HLSPartDownloader(
         requireNotNull(fullLink) {
             "link is incorrect! ${part.link}"
         }
+        val inheritAuth = isSameOrigin(parentCredentials?.link, fullLink.toString())
         val segmentCreds = HttpDownloadCredentials(
             link = fullLink.toString(),
-            headers = parentCredentials?.headers,
-            username = parentCredentials?.username,
-            password = parentCredentials?.password,
+            headers = if (inheritAuth) parentCredentials?.headers else null,
+            username = if (inheritAuth) parentCredentials?.username else null,
+            password = if (inheritAuth) parentCredentials?.password else null,
             downloadPage = parentCredentials?.downloadPage,
             userAgent = parentCredentials?.userAgent,
         )
@@ -62,9 +67,14 @@ class HLSPartDownloader(
             connect.close()
             throw CancellationException()
         }
-        if (!connect.responseInfo.isSuccessFul) {
+        kotlin.runCatching {
+            connect.responseInfo.expectSuccess()
+        }.onFailure {
+            kotlin.runCatching { connect.close() }
+        }.getOrThrow()
+        if (connect.responseInfo.isWebPage) {
             connect.close()
-            throw CancellationException()
+            throw FileChangedException.GotAWebPage()
         }
         part.length = connect.responseInfo.contentLength
         val decryptedSource = if (keyBytes != null) {
@@ -90,7 +100,33 @@ class HLSPartDownloader(
     }
 
     override fun onFinish() {
+        val expectedLength = part.length
+        val received = part.current
+        if (part.keyUri == null && expectedLength != null && expectedLength > 0L && received != expectedLength) {
+            part.resetCurrent()
+            onCanceled(EOFException("Incomplete HLS segment ${part.segmentIndex}: received $received, expected $expectedLength"))
+            return
+        }
         part.isCompleted = true
         super.onFinish()
+    }
+
+    private fun isSameOrigin(originUrl: String?, targetUrl: String): Boolean {
+        if (originUrl.isNullOrBlank()) return false
+        return runCatching {
+            val a = URI(originUrl)
+            val b = URI(targetUrl)
+            val portA = if (a.port != -1) a.port else defaultPortForScheme(a.scheme)
+            val portB = if (b.port != -1) b.port else defaultPortForScheme(b.scheme)
+            a.scheme.equals(b.scheme, ignoreCase = true) &&
+                a.host.equals(b.host, ignoreCase = true) &&
+                portA == portB
+        }.getOrDefault(false)
+    }
+
+    private fun defaultPortForScheme(scheme: String?): Int = when (scheme?.lowercase()) {
+        "http" -> 80
+        "https" -> 443
+        else -> -1
     }
 }

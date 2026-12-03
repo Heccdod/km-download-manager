@@ -18,6 +18,8 @@ class FontConfigurable(
     },
     enabled: StateFlow<Boolean> = DefaultEnabledValue,
     visible: StateFlow<Boolean> = DefaultVisibleValue,
+    possibleValuesFlow: StateFlow<List<FontInfo>>? = null,
+    val onAppear: (() -> Unit)? = null,
 ) : BaseEnumConfigurable<FontInfo>(
     title = title,
     description = description,
@@ -27,6 +29,7 @@ class FontConfigurable(
     valueToString = valueToString,
     enabled = enabled,
     visible = visible,
+    possibleValuesFlow = possibleValuesFlow,
 ) {
     object Key : Configurable.Key
 

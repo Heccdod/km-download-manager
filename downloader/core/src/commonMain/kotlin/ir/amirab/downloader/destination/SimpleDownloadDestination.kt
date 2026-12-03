@@ -121,10 +121,20 @@ class SimpleDownloadDestination(
         val writers = synchronized(this) {
             fileParts.toList()
         }
+        var firstError: Throwable? = null
         for (writer in writers) {
-            runCatching {
+            try {
                 writer.flushBuffer()
+            } catch (e: Throwable) {
+                if (firstError == null) {
+                    firstError = e
+                } else {
+                    firstError.addSuppressed(e)
+                }
             }
+        }
+        if (firstError != null) {
+            throw firstError
         }
     }
 

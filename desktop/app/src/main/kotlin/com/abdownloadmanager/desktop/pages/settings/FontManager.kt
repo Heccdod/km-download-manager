@@ -15,11 +15,16 @@ import ir.amirab.util.compose.contants.SYSTEM_PROTOCOL
 import ir.amirab.util.flow.combineStateFlows
 import ir.amirab.util.flow.mapStateFlow
 import ir.amirab.util.guardedEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.awt.GraphicsEnvironment
 import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.toPath
 
 
@@ -90,25 +95,45 @@ class FontManager(
     }
 
     private val booted = guardedEntry()
+    private val systemFontsRequested = AtomicBoolean(false)
+    private val fontLoaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun boot() {
         booted.action {
+            // 冷启动仅按需加载当前配置的那 1 个字体，跳过全量系统字体枚举以缩短首帧耗时
+            val savedFontUri = appSettings.font.value?.takeIf { it.isNotBlank() && it != DEFAULT_FONT_ID }
+            if (savedFontUri != null) {
+                val fontFamily = getFontByUri(savedFontUri)
+                if (fontFamily != null) {
+                    val fontName = runCatching { URI.create(savedFontUri).schemeSpecificPart }.getOrNull()
+                        ?.takeIf { it.isNotBlank() } ?: savedFontUri
+                    val info = FontInfo(
+                        id = savedFontUri,
+                        uri = savedFontUri,
+                        name = fontName.asStringSource(),
+                        fontFamily = fontFamily,
+                    )
+                    _availableFonts.value = listOf(info)
+                }
+            }
+            setFont(appSettings.font.value)
+        }
+    }
+
+    /**
+     * 打开字体设置时在后台 IO 线程懒加载系统全部可用字体。
+     */
+    fun ensureSystemFontsLoaded() {
+        if (!systemFontsRequested.compareAndSet(false, true)) return
+        fontLoaderScope.launch {
             val systemFontFamilies = getUsableFontFamilyNamesOfSystem()
                 .mapNotNull { fontFamilyName ->
                     val uri = runCatching {
                         URI(SYSTEM_PROTOCOL, fontFamilyName, null).toString()
                     }.onFailure { throwable ->
-                        // it seems that some fonts has empty name, which causes URI creation to fail
-                        // in order to not break the app, we will just ignore those fonts
                         println("system font family with name:\"$fontFamilyName\" can't be used: $throwable")
-                    }.getOrNull()
-                    if (uri == null) {
-                        return@mapNotNull null
-                    }
-                    val fontFamily = getFontByUri(uri)
-                    if (fontFamily == null) {
-                        return@mapNotNull null
-                    }
+                    }.getOrNull() ?: return@mapNotNull null
+                    val fontFamily = getFontByUri(uri) ?: return@mapNotNull null
                     FontInfo(
                         id = uri,
                         uri = uri,
@@ -117,8 +142,8 @@ class FontManager(
                     )
                 }
 
-            _availableFonts.update {
-                it.plus(systemFontFamilies)
+            _availableFonts.update { existing ->
+                (existing + systemFontFamilies).distinctBy { it.id }
             }
             setFont(appSettings.font.value)
         }

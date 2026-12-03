@@ -119,4 +119,75 @@ class ExtensionSyncStorageAndBridgeTest {
             bridgeScope.cancel()
         }
     }
+
+    @Test
+    fun `bridge keeps revision zero on empty start redacts password and enforces exact revision`() = runBlocking {
+        val tempFile = Files.createTempFile("kmdm-sync-security", ".json").toFile().apply {
+            delete()
+            deleteOnExit()
+        }
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val syncStorage = ExtensionSyncStorage(tempFile, json)
+        val hostStorage = FakeHostStorage(emptyList())
+        val manager = PerHostSettingsManager(hostStorage)
+        val bridgeScope = CoroutineScope(SupervisorJob())
+        try {
+            val bridge = SiteSyncBridge(bridgeScope, manager, syncStorage)
+            bridge.boot()
+            delay(50)
+
+            // 空白桌面规则不提前递增 revision
+            assertEquals(0L, syncStorage.getState().revision)
+
+            // 添加带密码与自定义头规则：同步档案应脱敏且标注 hasPassword/hasCustomHeaders
+            manager.upsertForHost(
+                PerHostSettingsItem(
+                    host = "secure.example.com",
+                    username = "alice",
+                    password = "super-secret-password",
+                    customHeaders = mapOf("X-Token" to "tok"),
+                )
+            )
+            delay(80)
+            val syncedRule = syncStorage.getState().profile!!.siteRules.single()
+            assertEquals(null, syncedRule.password)
+            assertTrue(syncedRule.hasPassword)
+            assertTrue(syncedRule.hasCustomHeaders)
+
+            val curRev = syncStorage.getState().revision
+            // 传入超前虚假 baseRevision 必须触发乐观并发冲突
+            val (staleConflict, _) = syncStorage.updateProfile(
+                UpdateExtensionSyncRequest(
+                    baseRevision = curRev + 5L,
+                    profile = syncStorage.getState().profile!!,
+                )
+            )
+            assertTrue(staleConflict)
+
+            // 扩展侧回传脱敏 (password = null) 规则不得抹除桌面原有密码
+            val (okConflict, stateAfterPush) = syncStorage.updateProfile(
+                UpdateExtensionSyncRequest(
+                    baseRevision = curRev,
+                    profile = syncStorage.getState().profile!!,
+                )
+            )
+            assertFalse(okConflict)
+            bridge.onExtensionProfilePushed(
+                pushedSiteRules = stateAfterPush.profile!!.siteRules,
+                baseRevision = curRev,
+                force = false,
+            )
+            assertEquals("super-secret-password", manager.getSettingsForHost("secure.example.com")?.password)
+
+            // 扩展侧显式输入新密码则更新桌面密码，但同步存储仍保留脱敏
+            bridge.onExtensionProfilePushed(
+                pushedSiteRules = listOf(syncedRule.copy(password = "new-pass-from-ext")),
+                baseRevision = stateAfterPush.revision,
+                force = false,
+            )
+            assertEquals("new-pass-from-ext", manager.getSettingsForHost("secure.example.com")?.password)
+        } finally {
+            bridgeScope.cancel()
+        }
+    }
 }

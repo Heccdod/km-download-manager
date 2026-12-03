@@ -9,6 +9,7 @@ import ir.amirab.util.desktop.DesktopUtils
 import ir.amirab.util.desktop.poweraction.PowerActionConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -39,12 +41,16 @@ class PowerActionComponent(
     private val _powerActionError = MutableStateFlow(null as Throwable?)
     val powerActionError = _powerActionError.asStateFlow()
 
+    private var countdownJob: Job? = null
+    private val actionStarted = AtomicBoolean(false)
+
     init {
         start()
     }
 
     fun start() {
-        scope.launch {
+        countdownJob?.cancel()
+        countdownJob = scope.launch {
             var remaining = this@PowerActionComponent.powerActionDelay
             val eachStep = 1000 / 33L
             while (remaining >= 0) {
@@ -57,10 +63,15 @@ class PowerActionComponent(
     }
 
     fun performCancel() {
+        countdownJob?.cancel()
+        countdownJob = null
         close()
     }
 
     fun performPowerAction() {
+        if (!actionStarted.compareAndSet(false, true)) return
+        countdownJob?.cancel()
+        countdownJob = null
         applicationScope.launch {
             _isPerformingPowerAction.value = true
             val success = try {
@@ -68,13 +79,15 @@ class PowerActionComponent(
             } catch (e: Exception) {
                 _powerActionError.value = e
                 e.printStackTrace()
-                _isPerformingPowerAction.value = false
                 false
             }
             if (success) {
                 withContext(Dispatchers.Main) {
                     close()
                 }
+            } else {
+                _isPerformingPowerAction.value = false
+                actionStarted.set(false)
             }
         }
     }

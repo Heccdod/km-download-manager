@@ -28,6 +28,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +72,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import ir.amirab.util.compose.resources.myStringResource
 import ir.amirab.util.ifThen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -589,23 +592,34 @@ private fun ThemeBackgroundTabContent(
     val shape = myShapes.defaultRounded
     val hasBackdrop = previewBitmap != null
     val effectiveTuning = resolveDraftBackdropTuning(draft)
+    val ioScope = rememberCoroutineScope()
+    val currentDraft by rememberUpdatedState(draft)
+
+    LaunchedEffect(Unit) {
+        appearanceManager.ensurePresetThumbnailsLoaded()
+    }
 
     val imagePicker = rememberMyFilePickerLauncher(
         title = myStringResource(Res.string.background_custom_import_title),
         fileTypes = FileKitType.File(extensions = listOf("png", "jpg", "jpeg", "webp", "bmp")),
         onResult = { selectedPath ->
             if (!selectedPath.isNullOrBlank()) {
-                val importedPath = appearanceManager.importThemeBackgroundFile(File(selectedPath))
-                if (importedPath != null) {
-                    onUpdateDraft(
-                        draft.copy(
-                            backgroundPresetId = null,
-                            customBackgroundPath = importedPath,
-                            backgroundOpacity = draft.backgroundOpacity ?: 0.45f,
-                            backgroundBlurRadiusDp = draft.backgroundBlurRadiusDp ?: 0f,
-                            backgroundReadabilityOverlay = draft.backgroundReadabilityOverlay ?: 0.18f,
+                ioScope.launch {
+                    val importedPath = withContext(Dispatchers.IO) {
+                        appearanceManager.importThemeBackgroundFile(File(selectedPath))
+                    }
+                    if (importedPath != null) {
+                        val latestDraft = currentDraft
+                        onUpdateDraft(
+                            latestDraft.copy(
+                                backgroundPresetId = null,
+                                customBackgroundPath = importedPath,
+                                backgroundOpacity = latestDraft.backgroundOpacity ?: 0.45f,
+                                backgroundBlurRadiusDp = latestDraft.backgroundBlurRadiusDp ?: 0f,
+                                backgroundReadabilityOverlay = latestDraft.backgroundReadabilityOverlay ?: 0.18f,
+                            )
                         )
-                    )
+                    }
                 }
             }
         },

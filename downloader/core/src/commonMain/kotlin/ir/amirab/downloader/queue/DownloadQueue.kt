@@ -13,6 +13,7 @@ import ir.amirab.util.coroutines.debounce
 import ir.amirab.util.guardedEntry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.util.Collections
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -43,9 +44,9 @@ class DownloadQueue(
     private val scheduleTimes: ScheduleTimes
         get() = getQueueModel().scheduledTimes
 
-    private val activeItems = mutableSetOf<Long>()
-    private val canceledItems = mutableSetOf<Long>()
-    private val trimmedItems = mutableSetOf<Long>()
+    private val activeItems = Collections.synchronizedSet(mutableSetOf<Long>())
+    private val canceledItems = Collections.synchronizedSet(mutableSetOf<Long>())
+    private val trimmedItems = Collections.synchronizedSet(mutableSetOf<Long>())
 
     private val _queueActiveFlow = MutableStateFlow(false)
     val activeFlow = _queueActiveFlow.asStateFlow()
@@ -141,6 +142,10 @@ class DownloadQueue(
         return when {
             !isQueueActive -> false
             activeItems.isEmpty() && (getDownloadableItemFromQueue() == null) -> {
+                if (hasWaitingItemsInQueue()) {
+                    // 仍有可下载项但因同站点并发上限暂时阻塞，保持队列激活等待名额释放
+                    return false
+                }
                 if (stopQueueOnEmpty) {
                     stop()
                 }
@@ -178,7 +183,16 @@ class DownloadQueue(
     private fun startListenerJob() {
         listenerJob = downloadEvents.listOfJobsEvents.onEach {
             if (!getQueueModel().queueItems.contains(it.downloadItem.id)) {
-                //skip this event
+                // 其他队列或手动下载完成/释放了站点并发名额时，唤醒当前激活队列检查等待任务
+                if (
+                    isQueueActive &&
+                    (it is DownloadManagerEvents.OnJobCompleted ||
+                        it is DownloadManagerEvents.OnJobCanceled ||
+                        it is DownloadManagerEvents.OnJobRemoved) &&
+                    hasWaitingItemsInQueue()
+                ) {
+                    shake(itemChangeHappened = false)
+                }
                 return@onEach
             }
 //            println("we (${getQueueModel().name}) found ${it.downloadItem.id} in ${getQueueModel().queueItems} command ${it}")
@@ -206,15 +220,22 @@ class DownloadQueue(
         autoStartJob = null
     }
 
+    private suspend fun delayUntilEpochMillis(targetEpochMs: Long) {
+        while (true) {
+            val remaining = targetEpochMs - System.currentTimeMillis()
+            if (remaining <= 0L) break
+            // 分段等待避免系统休眠/挂起期间单调时钟停止导致醒来后触发延误
+            delay(minOf(remaining, 30_000L).milliseconds)
+        }
+    }
+
     private fun setUpAutoStartJob() {
         cancelAutoStartJob()
         val scheduleTimes = scheduleTimes
         if (scheduleTimes.enabledStartTime) {
             val targetTime = scheduleTimes.getNextStartEpochMillisOrNull() ?: return
             autoStartJob = scope.launch {
-                val now = System.currentTimeMillis()
-                val delayMs = (targetTime - now).coerceAtLeast(0L)
-                delay(delayMs.milliseconds)
+                delayUntilEpochMillis(targetTime)
                 val wasActive = isQueueActive
                 onEvent(QueueEvent.OnQueueStartTimeReached(id, wasActive))
                 start()
@@ -238,9 +259,7 @@ class DownloadQueue(
         if (scheduleTimes.enabledEndTime) {
             val targetTime = scheduleTimes.getNextStopEpochMillisOrNull() ?: return
             autoStopJob = scope.launch {
-                val now = System.currentTimeMillis()
-                val delayMs = (targetTime - now).coerceAtLeast(0L)
-                delay(delayMs.milliseconds)
+                delayUntilEpochMillis(targetTime)
                 val wasActive = isQueueActive
                 onEvent(QueueEvent.QueueEndTimeReached(id, wasActive))
                 stop()
@@ -270,19 +289,19 @@ class DownloadQueue(
         if (stopping) return
         setActive(false)
         stopping = true
-        //active item is a synchronized list so we should iterate over it FAST!
-        val stopJobs = activeItems.map {
-            scope.async {
-                downloadEvents.stopJob(it, StoppedBy(me))
+        try {
+            val activeSnapshot = synchronized(activeItems) { activeItems.toList() }
+            val stopJobs = activeSnapshot.map {
+                scope.async {
+                    downloadEvents.stopJob(it, StoppedBy(me))
+                }
             }
+            kotlin.runCatching {
+                stopJobs.awaitAll()
+            }
+        } finally {
+            stopping = false
         }
-        kotlin.runCatching {
-            stopJobs.awaitAll()
-        }.onFailure {
-            // should not happen!
-//            it.printStackTrace()
-        }
-        stopping = false
     }
 
 
@@ -443,33 +462,40 @@ class DownloadQueue(
         } ?: false
     }
 
+    private fun hasWaitingItemsInQueue(): Boolean {
+        val activeSnapshot = synchronized(activeItems) { activeItems.toSet() }
+        val canceledSnapshot = synchronized(canceledItems) { canceledItems.toSet() }
+        return getQueueModel().queueItems.any {
+            it !in activeSnapshot &&
+                it !in canceledSnapshot &&
+                downloadEvents.canActivateJob(it)
+        }
+    }
+
     private fun getDownloadableItemFromQueue(): Long? {
 //        println(queue)
+        val activeSnapshot = synchronized(activeItems) { activeItems.toSet() }
+        val canceledSnapshot = synchronized(canceledItems) { canceledItems.toSet() }
         return getQueueModel().queueItems.firstOrNull {
             when {
-                it in activeItems -> {
-//                    println("it is not in active items")
+                it in activeSnapshot -> {
                     false
                 }
 
-                it in canceledItems -> {
-//                    println("it is in canceled items")
+                it in canceledSnapshot -> {
                     false
                 }
 
                 !downloadEvents.canActivateJob(it) -> {
-//                    println("it is not cultivatable")
                     false
                 }
 
-                !downloadEvents.canStartJobByHostConcurrency(it, activeItems.toSet()) -> {
+                !downloadEvents.canStartJobByHostConcurrency(it, activeSnapshot) -> {
                     false
                 }
 
                 else -> true
             }
-        }.also {
-//            println("found downloadable queue item $it")
         }
     }
 

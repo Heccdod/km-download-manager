@@ -5,6 +5,8 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 @Serializable
 enum class BackgroundMode {
@@ -107,9 +109,19 @@ class JsonFileAppearanceCustomizationPersistence(
         val encoded = json.encodeToString(config)
         val tempFile = File(file.parentFile, "${file.name}.tmp")
         tempFile.writeText(encoded)
-        if (!tempFile.renameTo(file)) {
-            file.writeText(encoded)
-            tempFile.delete()
+        try {
+            Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: Exception) {
+            Files.move(
+                tempFile.toPath(),
+                file.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
         }
     }
 }

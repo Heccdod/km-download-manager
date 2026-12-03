@@ -3,10 +3,14 @@ package ir.amirab.downloader.db
 import ir.amirab.downloader.downloaditem.IDownloadItem
 import ir.amirab.downloader.utils.SuspendLockList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class DownloadListFileStorage(
     private val downloadListFolder: File,
@@ -14,22 +18,48 @@ class DownloadListFileStorage(
 ) : IDownloadListDb {
 
     private val fileLocks = SuspendLockList<Long>()
+    private val cacheLoadMutex = Mutex()
+    @Volatile
+    private var cachedItems: ConcurrentHashMap<Long, IDownloadItem>? = null
 
     fun getDownloadItemFile(id: Long): File {
         return downloadListFolder.resolve("$id.json")
     }
 
-    override suspend fun getAll(): List<IDownloadItem> {
-        return withContext(Dispatchers.IO) {
+    private suspend fun ensureCacheLoaded(): ConcurrentHashMap<Long, IDownloadItem> {
+        cachedItems?.let { return it }
+        return cacheLoadMutex.withLock {
+            cachedItems?.let { return it }
             val jsonExtension = ".json"
-            downloadListFolder.listFiles()
+            val candidateFiles = downloadListFolder.listFiles()
                 ?.mapNotNull { file ->
                     file.name
                         .takeIf { it.endsWith(jsonExtension) }
                         ?.removeSuffix(jsonExtension)
                         ?.toLongOrNull()
-                        ?.let { get(file, it) }
-                }.orEmpty()
+                        ?.let { id -> file to id }
+                }
+                .orEmpty()
+            val map = ConcurrentHashMap<Long, IDownloadItem>(candidateFiles.size)
+            coroutineScope {
+                candidateFiles
+                    .chunked(32)
+                    .forEach { batch ->
+                        batch.map { (file, id) ->
+                            async(Dispatchers.IO) {
+                                get(file, id)?.let { item -> map[id] = item }
+                            }
+                        }.awaitAll()
+                    }
+            }
+            cachedItems = map
+            map
+        }
+    }
+
+    override suspend fun getAll(): List<IDownloadItem> {
+        return withContext(Dispatchers.IO) {
+            ensureCacheLoaded().values.toList()
         }
     }
 
@@ -40,8 +70,11 @@ class DownloadListFileStorage(
     }
 
     override suspend fun getById(id: Long): IDownloadItem? {
+        cachedItems?.get(id)?.let { return it }
         return withContext(Dispatchers.IO) {
-            get(getDownloadItemFile(id), id)
+            get(getDownloadItemFile(id), id)?.also { item ->
+                cachedItems?.put(id, item)
+            }
         }
     }
 
@@ -51,6 +84,7 @@ class DownloadListFileStorage(
             addLock.withLock {
                 fileLocks.withLock(item.id) {
                     fileSaver.writeObject(getDownloadItemFile(item.id), item)
+                    cachedItems?.put(item.id, item)
                     val lastId = getLastId()
                     if (lastId < item.id) {
                         setLastId(item.id)
@@ -65,12 +99,14 @@ class DownloadListFileStorage(
             // we don't use same lock for all items , but create lock for each item
             fileLocks.withLock(item.id) {
                 fileSaver.writeObject(getDownloadItemFile(item.id), item)
+                cachedItems?.put(item.id, item)
             }
         }
     }
 
     override suspend fun removeById(itemId: Long) {
         getDownloadItemFile(itemId).delete()
+        cachedItems?.remove(itemId)
     }
 
     override suspend fun remove(item: IDownloadItem) {

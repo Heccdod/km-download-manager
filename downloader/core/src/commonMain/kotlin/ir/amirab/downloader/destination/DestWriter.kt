@@ -38,6 +38,9 @@ class DestWriter(
     @Transient
     private var bufferStartOffset: Long = seekPos
 
+    val lastFlushedOffset: Long
+        @Synchronized get() = bufferStartOffset
+
     @HeavyCall
     @Synchronized
     fun prepare() {
@@ -82,19 +85,38 @@ class DestWriter(
         if (fileChannel != null) {
             flushBufferLocked()
         } else {
-            bufferedSink?.flush()
+            bufferedSink?.let { sink ->
+                sink.flush()
+                bufferStartOffset = seekPos
+            }
         }
     }
 
     @Synchronized
     fun release() {
+        var releaseError: Throwable? = null
         try {
             if (fileChannel != null) {
                 flushBufferLocked()
             } else {
                 bufferedSink?.let { sink ->
-                    runCatching { sink.flush() }
-                    sink.close()
+                    try {
+                        sink.flush()
+                        bufferStartOffset = seekPos
+                    } catch (e: Throwable) {
+                        releaseError = e
+                    } finally {
+                        try {
+                            sink.close()
+                        } catch (closeErr: Throwable) {
+                            val currentErr = releaseError
+                            if (currentErr == null) {
+                                releaseError = closeErr
+                            } else {
+                                currentErr.addSuppressed(closeErr)
+                            }
+                        }
+                    }
                 }
             }
         } finally {
@@ -103,6 +125,7 @@ class DestWriter(
             bufferedSink = null
             status = Status.NotPrepared
         }
+        releaseError?.let { throw it }
     }
 
     @Synchronized
@@ -143,14 +166,21 @@ class DestWriter(
 
     fun use(block: (DestWriter) -> Unit) {
         prepare()
+        var blockError: Throwable? = null
         try {
             block(this)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            blockError = e
             throw e
         } finally {
             try {
                 release()
-            } catch (_: Exception) {
+            } catch (releaseError: Throwable) {
+                if (blockError != null) {
+                    blockError.addSuppressed(releaseError)
+                } else {
+                    throw releaseError
+                }
             }
         }
     }

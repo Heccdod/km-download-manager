@@ -25,6 +25,8 @@ data class SyncedSiteRule(
     val host: String,
     val username: String? = null,
     val password: String? = null,
+    val hasPassword: Boolean = false,
+    val hasCustomHeaders: Boolean = false,
     val userAgent: String? = null,
     val threadCount: Int? = null,
     val maxConcurrentDownloads: Int? = null,

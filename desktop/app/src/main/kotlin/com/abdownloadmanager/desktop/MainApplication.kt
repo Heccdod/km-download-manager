@@ -14,6 +14,9 @@ import com.abdownloadmanager.integration.Integration
 import com.abdownloadmanager.shared.util.DownloadSystem
 import com.abdownloadmanager.shared.util.appinfo.PreviousVersion
 import com.abdownloadmanager.shared.util.keepawake.KeepAwakeManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -24,6 +27,7 @@ import org.koin.core.component.inject
 
 class MainApplication : AutoCloseable,
     KoinComponent {
+    private val applicationScope: CoroutineScope by inject()
     private val downloadSystem: DownloadSystem by inject()
     private val appRepository: AppRepository by inject()
     private val integration: Integration by inject()
@@ -51,13 +55,14 @@ class MainApplication : AutoCloseable,
                 integration.boot()
                 downloadSystem.boot()
                 itemScheduleManager.boot()
-                siteSyncBridge.boot()
-                clipboardMonitorService.boot()
-                previousVersion.boot()
                 keepAwakeManager.boot()
-                //waiting for compose kmp to add multi launcher to nativeDistributions,the PR is already exists but not merger
-                //or maybe I should use a custom solution
-                browserNativeMessaging.boot()
+                // 非关键后台外设/同步/剪贴板/NativeMessaging 注册移至后台 IO 线程并行初始化，缩短首帧阻塞
+                applicationScope.launch(Dispatchers.IO) {
+                    runCatching { siteSyncBridge.boot() }
+                    runCatching { clipboardMonitorService.boot() }
+                    runCatching { previousVersion.boot() }
+                    runCatching { browserNativeMessaging.boot() }
+                }
                 Ui.boot(appArguments)
                 // at this point the single instance is fully functional
                 // we can signal ipc that we are ready to accept requests

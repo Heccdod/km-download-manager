@@ -74,4 +74,36 @@ class ScheduleTimesTest {
         assertNull(decoded.oneTimeDate)
         assertFalse(decoded.startOnAppBoot)
     }
+
+    @Test
+    fun overnightOnceAndWeeklyStopTimeResolveToNextDay() {
+        val tz = TimeZone.currentSystemDefault()
+        // 2026-12-06 是周日
+        val sundayEvening = LocalDateTime(2026, 12, 6, 22, 0).toInstant(tz).toEpochMilliseconds()
+        val mondayEarlyMorning = LocalDateTime(2026, 12, 7, 2, 0).toInstant(tz).toEpochMilliseconds()
+
+        val overnightOnce = ScheduleTimes(
+            daysOfWeek = DayOfWeek.entries.toSet(),
+            startTime = LocalTime(23, 0),
+            endTime = LocalTime(7, 30),
+            enabledStartTime = true,
+            enabledEndTime = true,
+            scheduleMode = ScheduleMode.ONCE,
+            oneTimeDate = "2026-12-06",
+        )
+        val expectedNextDayStop = LocalDateTime(2026, 12, 7, 7, 30).toInstant(tz).toEpochMilliseconds()
+        assertEquals(expectedNextDayStop, overnightOnce.getNextStopEpochMillisOrNull(sundayEvening))
+        assertEquals(expectedNextDayStop, overnightOnce.getNextStopEpochMillisOrNull(mondayEarlyMorning))
+
+        val overnightWeeklySundayOnly = ScheduleTimes(
+            daysOfWeek = setOf(DayOfWeek.SUNDAY),
+            startTime = LocalTime(23, 0),
+            endTime = LocalTime(7, 30),
+            enabledStartTime = true,
+            enabledEndTime = true,
+            scheduleMode = ScheduleMode.WEEKLY,
+        )
+        assertEquals(expectedNextDayStop, overnightWeeklySundayOnly.getNextStopEpochMillisOrNull(sundayEvening))
+        assertEquals(expectedNextDayStop, overnightWeeklySundayOnly.getNextStopEpochMillisOrNull(mondayEarlyMorning))
+    }
 }

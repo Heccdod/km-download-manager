@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -29,7 +31,14 @@ object FontConfigurableRenderer : ConfigurableRenderer<FontConfigurable> {
 
     @Composable
     private fun RenderFontConfig(cfg: FontConfigurable, configurableUiProps: ConfigurableUiProps) {
+        LaunchedEffect(cfg) {
+            cfg.onAppear?.invoke()
+        }
         val value by cfg.stateFlow.collectAsState()
+        val possibleValuesFlow = remember(cfg) {
+            cfg.possibleValuesFlow ?: kotlinx.coroutines.flow.MutableStateFlow(cfg.possibleValues)
+        }
+        val possibleValues by possibleValuesFlow.collectAsState()
         val setValue = cfg::set
         val enabled = isConfigEnabled()
         ConfigTemplate(
@@ -39,7 +48,7 @@ object FontConfigurableRenderer : ConfigurableRenderer<FontConfigurable> {
             },
             value = {
                 RenderSpinner(
-                    possibleValues = cfg.possibleValues, value = value, onSelect = {
+                    possibleValues = possibleValues, value = value, onSelect = {
                         setValue(it)
                     },
                     valueToString = cfg.valueToString,

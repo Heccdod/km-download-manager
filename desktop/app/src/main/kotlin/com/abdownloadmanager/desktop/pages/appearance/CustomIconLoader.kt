@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import ir.amirab.util.compose.IconSource
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.Surface
 import org.jetbrains.skia.svg.SVGDOM
 import java.io.File
 
@@ -22,18 +24,21 @@ import java.io.File
  * 本地自定义图片及 SVG 矢量图标加载器（基于 Skiko SkiaImage & SVGDOM）
  */
 object CustomIconLoader {
+    private const val MAX_IMAGE_FILE_BYTES = 32L * 1024L * 1024L
+    private const val MAX_SVG_FILE_BYTES = 4L * 1024L * 1024L
+
     val SUPPORTED_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "bmp")
     val SUPPORTED_ICON_EXTENSIONS = setOf("svg", "png", "jpg", "jpeg", "webp", "bmp")
 
     fun loadImageBitmap(bytes: ByteArray): ImageBitmap? {
-        if (bytes.isEmpty()) return null
+        if (bytes.isEmpty() || bytes.size > MAX_IMAGE_FILE_BYTES) return null
         return runCatching {
             SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
         }.getOrNull()
     }
 
     fun loadImageBitmap(file: File): ImageBitmap? {
-        if (!file.exists() || !file.isFile) return null
+        if (!file.exists() || !file.isFile || file.length() > MAX_IMAGE_FILE_BYTES) return null
         return runCatching {
             loadImageBitmap(file.readBytes())
         }.getOrNull()
@@ -43,6 +48,40 @@ object CustomIconLoader {
         return runCatching {
             classLoader.getResourceAsStream(resourcePath)?.use { stream ->
                 loadImageBitmap(stream.readBytes())
+            }
+        }.getOrNull()
+    }
+
+    fun loadResourceThumbnailBitmap(
+        resourcePath: String,
+        maxDimensionPx: Int = 320,
+        classLoader: ClassLoader = CustomIconLoader::class.java.classLoader,
+    ): ImageBitmap? {
+        return runCatching {
+            classLoader.getResourceAsStream(resourcePath)?.use { stream ->
+                val bytes = stream.readBytes()
+                if (bytes.isEmpty() || bytes.size > MAX_IMAGE_FILE_BYTES) return null
+                val image = SkiaImage.makeFromEncoded(bytes)
+                val w = image.width
+                val h = image.height
+                if (w <= maxDimensionPx && h <= maxDimensionPx) {
+                    return@use image.toComposeImageBitmap()
+                }
+                val scale = maxDimensionPx.toFloat() / maxOf(w, h).toFloat()
+                val dstW = (w * scale).toInt().coerceAtLeast(1)
+                val dstH = (h * scale).toInt().coerceAtLeast(1)
+                val surface = Surface.makeRasterN32Premul(dstW, dstH)
+                try {
+                    surface.canvas.drawImageRect(
+                        image,
+                        SkiaRect.makeWH(w.toFloat(), h.toFloat()),
+                        SkiaRect.makeWH(dstW.toFloat(), dstH.toFloat()),
+                    )
+                    surface.makeImageSnapshot().toComposeImageBitmap()
+                } finally {
+                    surface.close()
+                    image.close()
+                }
             }
         }.getOrNull()
     }
@@ -66,6 +105,7 @@ object CustomIconLoader {
     }
 
     private fun loadSvgPainter(file: File): Painter? {
+        if (!file.exists() || !file.isFile || file.length() > MAX_SVG_FILE_BYTES) return null
         return runCatching {
             val bytes = file.readBytes()
             if (bytes.isEmpty()) return null

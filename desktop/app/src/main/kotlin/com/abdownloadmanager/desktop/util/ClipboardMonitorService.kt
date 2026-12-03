@@ -59,8 +59,8 @@ class ClipboardMonitorService(
 
     private fun startPolling() {
         if (pollingJob?.isActive == true) return
-        // 开启瞬间快照当前剪贴板，避免立即弹出旧内容
-        lastSeenText = ClipboardUtil.read()
+        // 开启瞬间快照当前剪贴板（统一 trim），避免立即弹出旧内容
+        lastSeenText = ClipboardUtil.read()?.trim()
         pollingJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(700L)
@@ -69,6 +69,9 @@ class ClipboardMonitorService(
                     continue
                 }
                 lastSeenText = current
+                if (current.length > MAX_CLIPBOARD_TEXT_LENGTH) {
+                    continue
+                }
                 handleClipboardText(current)
             }
         }
@@ -85,6 +88,8 @@ class ClipboardMonitorService(
                 val url = creds.link.trim()
                 url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
             }
+            .distinctBy { it.link.trim() }
+            .take(MAX_LINKS_PER_CLIPBOARD_EVENT)
         if (extracted.isEmpty()) return
 
         val onlyRegistered = appSettings.clipboardOnlyRegisteredTypes.value
@@ -115,5 +120,10 @@ class ClipboardMonitorService(
             links = filtered.map { AddDownloadCredentialsInUiProps(it) },
             importOptions = importOptions,
         )
+    }
+
+    companion object {
+        private const val MAX_CLIPBOARD_TEXT_LENGTH = 256 * 1024
+        private const val MAX_LINKS_PER_CLIPBOARD_EVENT = 50
     }
 }

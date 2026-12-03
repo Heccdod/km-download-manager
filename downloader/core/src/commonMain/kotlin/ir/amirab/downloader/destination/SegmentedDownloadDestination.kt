@@ -44,7 +44,6 @@ class SegmentedDownloadDestination(
     }
 
     override fun onPartCancelled(part: DownloadPart) {
-        super.onPartCancelled(part)
         val id = part.getID()
         synchronized(this) {
             fileParts
@@ -52,6 +51,7 @@ class SegmentedDownloadDestination(
                 ?.writer
                 ?.closeQuietly()
         }
+        super.onPartCancelled(part)
     }
 
 
