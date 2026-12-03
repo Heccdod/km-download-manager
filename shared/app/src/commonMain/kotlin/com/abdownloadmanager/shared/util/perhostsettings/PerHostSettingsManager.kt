@@ -25,7 +25,7 @@ class PerHostSettingsManager(
      * 4. 同优先级下通配符 `*` 越少、规则越长越具体者优先。
      */
     fun getSettingsForHostAndPath(host: String, encodedPath: String): PerHostSettingsItem? {
-        val normalizedHost = host.trim().lowercase().substringBefore(':')
+        val normalizedHost = normalizeHost(host)
         val normalizedPath = if (encodedPath.startsWith("/")) encodedPath else "/$encodedPath"
 
         return getStorageData()
@@ -34,7 +34,7 @@ class PerHostSettingsManager(
                 if (pattern.isEmpty()) return@mapNotNull null
                 val slashIdx = pattern.indexOf('/')
                 val rawHostPattern = if (slashIdx >= 0) pattern.substring(0, slashIdx) else pattern
-                val hostPattern = rawHostPattern.substringBefore(':')
+                val hostPattern = normalizeHost(rawHostPattern)
                 val pathPattern = if (slashIdx >= 0) pattern.substring(slashIdx) else null
                 if (!matchesHostPattern(hostPattern, normalizedHost)) return@mapNotNull null
                 if (pathPattern != null && !matchesPathPattern(pathPattern, normalizedPath)) {
@@ -140,9 +140,39 @@ class PerHostSettingsManager(
     companion object {
         fun normalizePattern(raw: String): String {
             return raw.trim()
+                .lowercase()
                 .removePrefix("https://")
                 .removePrefix("http://")
-                .lowercase()
+        }
+
+        /**
+         * 规范化主机名并剥离可选端口：
+         * - 兼容 `[::1]:8080` / `[2001:0db8::0001]:443` 等 IPv6 字面量，保留完整 `[...]` 区间并仅剥离 `]` 之后的 `:port`；
+         * - 兼容 OkHttp `HttpUrl.host` 返回的不带方括号的裸 IPv6（如 `::1`），统一规范为 `[...]` 并按 RFC 5952 压缩规范化；
+         * - 常规域名 / IPv4 仍按首个 `:` 剥离端口。
+         */
+        private fun normalizeHost(rawHost: String): String {
+            val trimmed = rawHost.trim().lowercase()
+            if (trimmed.isEmpty()) return ""
+            if (trimmed.startsWith("[")) {
+                val closingBracketIdx = trimmed.indexOf(']')
+                return if (closingBracketIdx > 0) {
+                    canonicalizeIpv6Literal(trimmed.substring(0, closingBracketIdx + 1))
+                } else {
+                    trimmed
+                }
+            }
+            if (trimmed.count { it == ':' } >= 2) {
+                return canonicalizeIpv6Literal("[$trimmed]")
+            }
+            return trimmed.substringBefore(':')
+        }
+
+        private fun canonicalizeIpv6Literal(bracketed: String): String {
+            if (bracketed.contains('*')) return bracketed
+            val canonical = "http://$bracketed".toHttpUrlOrNull()?.host
+            if (canonical.isNullOrEmpty()) return bracketed
+            return if (canonical.contains(':')) "[$canonical]" else canonical
         }
     }
 }

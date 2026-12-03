@@ -68,16 +68,25 @@ internal fun Application.setupRouting(
             return@intercept
         }
         val origin = headers[HttpHeaders.Origin]
-        if (origin != null && !isAllowedOrigin(origin)) {
+        val hasTrustedExtensionOrigin = origin != null && isAllowedOrigin(origin)
+        if (origin != null && !hasTrustedExtensionOrigin) {
             call.respondText("Forbidden origin", status = HttpStatusCode.Forbidden)
             finish()
             return@intercept
         }
+        val hasTrustedClientHeader = headers[ClientHeaderName] == BrowserExtensionClientId
         val secFetchSite = headers["Sec-Fetch-Site"]?.trim()?.lowercase()
         if (secFetchSite != null && secFetchSite != "none") {
-            call.respondText("Forbidden cross-site request", status = HttpStatusCode.Forbidden)
-            finish()
-            return@intercept
+            // 浏览器扩展向 127.0.0.1 发起 fetch 时会携带 Sec-Fetch-Site: cross-site；
+            // 服务端不返回 CORS 放行头，普通网页无法伪造扩展 Origin 或自定义客户端请求头，
+            // 因此仅放行已过扩展 Origin 白名单或无 Origin 且带合法客户端标识头的跨站请求。
+            val allowExtensionCrossSite = secFetchSite == "cross-site" &&
+                (hasTrustedExtensionOrigin || (origin == null && hasTrustedClientHeader))
+            if (!allowExtensionCrossSite) {
+                call.respondText("Forbidden cross-site request", status = HttpStatusCode.Forbidden)
+                finish()
+                return@intercept
+            }
         }
         val method = call.request.local.method
         val path = call.request.local.uri.substringBefore('?')
@@ -90,13 +99,13 @@ internal fun Application.setupRouting(
                 finish()
                 return@intercept
             }
-            if (isFromBrowserContext && headers[ClientHeaderName] != BrowserExtensionClientId) {
+            if (isFromBrowserContext && !hasTrustedClientHeader) {
                 call.respondText("Missing trusted client header", status = HttpStatusCode.Forbidden)
                 finish()
                 return@intercept
             }
         }
-        if (path == "/sync/config" && isFromBrowserContext && headers[ClientHeaderName] != BrowserExtensionClientId) {
+        if (path == "/sync/config" && isFromBrowserContext && !hasTrustedClientHeader) {
             call.respondText("Missing trusted client header", status = HttpStatusCode.Forbidden)
             finish()
             return@intercept

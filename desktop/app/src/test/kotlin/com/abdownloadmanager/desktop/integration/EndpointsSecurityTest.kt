@@ -125,6 +125,134 @@ class EndpointsSecurityTest {
                 val body = resp.body.string()
                 assertFalse(body.contains("\"password\":\""))
             }
+
+            // 5. 合法 Chrome 扩展携带 Sec-Fetch-Site: cross-site 访问 GET /sync/config 与 POST /add 返回 200
+            val chromeCrossSiteSyncReq = Request.Builder()
+                .url("$base/sync/config")
+                .header("Origin", "chrome-extension://smoke-test")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .build()
+            client.newCall(chromeCrossSiteSyncReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+
+            val chromeCrossSiteAddReq = Request.Builder()
+                .url("$base/add")
+                .header("Origin", "chrome-extension://smoke-test")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .post("[]".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(chromeCrossSiteAddReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertEquals(1, addedCount.get())
+
+            // 6. 合法 Firefox 扩展携带 Sec-Fetch-Site: cross-site 访问 GET /sync/config 与 POST /add 返回 200
+            val firefoxOrigin = "moz-extension://12345678-1234-1234-1234-123456789abc"
+            val firefoxCrossSiteSyncReq = Request.Builder()
+                .url("$base/sync/config")
+                .header("Origin", firefoxOrigin)
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .build()
+            client.newCall(firefoxCrossSiteSyncReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+
+            val firefoxCrossSiteAddReq = Request.Builder()
+                .url("$base/add")
+                .header("Origin", firefoxOrigin)
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .post("[]".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(firefoxCrossSiteAddReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertEquals(2, addedCount.get())
+
+            // 7. 无 Origin + Sec-Fetch-Site: cross-site + 合法 X-KMDM-Client 返回 200
+            val noOriginTrustedCrossSiteSyncReq = Request.Builder()
+                .url("$base/sync/config")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .build()
+            client.newCall(noOriginTrustedCrossSiteSyncReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+
+            val noOriginTrustedCrossSiteAddReq = Request.Builder()
+                .url("$base/add")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .post("[]".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(noOriginTrustedCrossSiteAddReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertEquals(3, addedCount.get())
+
+            // 8. 无 Origin + Sec-Fetch-Site: cross-site 但缺少合法 X-KMDM-Client 返回 403
+            val noOriginUntrustedCrossSiteSyncReq = Request.Builder()
+                .url("$base/sync/config")
+                .header("Sec-Fetch-Site", "cross-site")
+                .build()
+            client.newCall(noOriginUntrustedCrossSiteSyncReq).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+
+            val noOriginUntrustedCrossSiteAddReq = Request.Builder()
+                .url("$base/add")
+                .header("Sec-Fetch-Site", "cross-site")
+                .post("[]".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(noOriginUntrustedCrossSiteAddReq).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+
+            // 9. 恶意网页 Origin + Sec-Fetch-Site: cross-site（无论是否附带自定义头）均返回 403
+            val evilCrossSiteWithHeaderSyncReq = Request.Builder()
+                .url("$base/sync/config")
+                .header("Origin", "https://evil.example")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .build()
+            client.newCall(evilCrossSiteWithHeaderSyncReq).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+
+            val evilCrossSiteWithHeaderAddReq = Request.Builder()
+                .url("$base/add")
+                .header("Origin", "https://evil.example")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("X-KMDM-Client", "browser-extension")
+                .post("[]".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(evilCrossSiteWithHeaderAddReq).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+
+            val evilCrossSiteNoHeaderSyncReq = Request.Builder()
+                .url("$base/sync/config")
+                .header("Origin", "https://evil.example")
+                .header("Sec-Fetch-Site", "cross-site")
+                .build()
+            client.newCall(evilCrossSiteNoHeaderSyncReq).execute().use { resp ->
+                assertEquals(403, resp.code)
+            }
+            assertEquals(3, addedCount.get())
+
+            // 10. CLI/本地直连（无 Origin 且无 Sec-Fetch-Site）不受影响
+            val cliDirectAddReq = Request.Builder()
+                .url("$base/add")
+                .post("[]".toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(cliDirectAddReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            assertEquals(4, addedCount.get())
         } finally {
             integration.disable()
             scope.cancel()

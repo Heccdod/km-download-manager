@@ -18,7 +18,9 @@ import kotlin.io.path.readText
 
 
 class SingleInstanceServer(
-    private val portPath: Path
+    private val portPath: Path,
+    private val portReadMaxRetries: Int = DEFAULT_PORT_READ_MAX_RETRIES,
+    private val portReadRetryDelayMs: Long = DEFAULT_PORT_READ_RETRY_DELAY_MS,
 ) {
     private var serverInfo: ServerInfo? = null
     private var shutdownHookRegistered = false
@@ -70,18 +72,45 @@ class SingleInstanceServer(
     fun singleInstanceService() = getIPCService<ISingleInstanceService>()
     fun appIPCService() = getIPCService<IDefaultAppIPCService>()
 
+    private fun readPortWithRetry(): Int {
+        val maxRetries = portReadMaxRetries.coerceAtLeast(0)
+        val retryDelayMs = portReadRetryDelayMs.coerceAtLeast(0L)
+        for (attempt in 0..maxRetries) {
+            val port = portPath
+                .toNioPath()
+                .takeIf { it.exists() }
+                ?.runCatching { readText() }
+                ?.getOrNull()
+                ?.trim()
+                ?.toIntOrNull()
+                ?.takeIf { it in 1..65535 }
+            if (port != null) {
+                return port
+            }
+            if (attempt < maxRetries && retryDelayMs > 0L) {
+                try {
+                    Thread.sleep(retryDelayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+        throw ServerNotExist()
+    }
+
     private inline fun <@Rpc reified T : Any> getIPCService(): CloseableService<T> {
-        val port = portPath
-            .toNioPath()
-            .takeIf { it.exists() }
-            ?.runCatching { readText() }
-            ?.getOrNull()
-            ?.toIntOrNull()
-            ?: throw ServerNotExist()
+        val port = readPortWithRetry()
         val ktorClient = getKtorClient()
         val kRpcClient = ktorClient.getRpcClient(port)
         val service = kRpcClient.withService<T>()
         return service.withCloseable(kRpcClient, ktorClient)
+    }
+
+    companion object {
+        // 覆盖主实例后台启动 IPC 并写入 app.port 的短暂启动窗口（默认首次 + 最多 3 次重试，每次 150ms）
+        const val DEFAULT_PORT_READ_MAX_RETRIES: Int = 3
+        const val DEFAULT_PORT_READ_RETRY_DELAY_MS: Long = 150L
     }
 }
 

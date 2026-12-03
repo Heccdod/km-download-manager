@@ -1,6 +1,7 @@
 package com.abdownloadmanager.desktop.utils.singleInstance
 
 import com.abdownloadmanager.desktop.utils.AppInfo
+import ir.amirab.util.logger.appLogger
 import okio.Path
 import kotlin.concurrent.thread
 
@@ -25,7 +26,14 @@ class SingleInstanceManager private constructor(baseFolder: Path) {
 
         // 已抢占文件锁保证单实例互斥，IPC HTTP/RPC 服务交由后台守护线程启动以避免阻塞首帧
         thread(isDaemon = true, name = "kmdm-ipc-server") {
-            server.start()
+            runCatching {
+                server.start()
+            }.onFailure { throwable ->
+                runCatching {
+                    appLogger.withTag("SingleInstanceManager").e(throwable) { "后台启动单实例 IPC 服务失败" }
+                }
+                throwable.printStackTrace(System.err)
+            }
         }
     }
 

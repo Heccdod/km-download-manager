@@ -13,6 +13,8 @@ import ir.amirab.util.coroutines.debounce
 import ir.amirab.util.guardedEntry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Collections
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -261,8 +263,9 @@ class DownloadQueue(
             autoStopJob = scope.launch {
                 delayUntilEpochMillis(targetTime)
                 val wasActive = isQueueActive
+                // 先同步等待本队列活跃任务全部停止，再触发到点事件，避免关机/休眠/退出动作因活跃数大于 0 而跳过
+                stopAsync()
                 onEvent(QueueEvent.QueueEndTimeReached(id, wasActive))
-                stop()
                 //wait a little
                 delay(1.seconds)
                 // 注册下一次执行（ONCE 模式在下次计算时会返回 null 自动结束）
@@ -283,24 +286,34 @@ class DownloadQueue(
         }
     }
 
+    private val stopMutex = Mutex()
+
     @Volatile
     var stopping = false
     suspend fun stopAsync() {
-        if (stopping) return
-        setActive(false)
-        stopping = true
-        try {
-            val activeSnapshot = synchronized(activeItems) { activeItems.toList() }
-            val stopJobs = activeSnapshot.map {
-                scope.async {
-                    downloadEvents.stopJob(it, StoppedBy(me))
+        stopMutex.withLock {
+            setActive(false)
+            stopping = true
+            try {
+                val activeSnapshot = synchronized(activeItems) { activeItems.toList() }
+                val stopJobs = activeSnapshot.map {
+                    scope.async {
+                        try {
+                            downloadEvents.stopJob(it, StoppedBy(me))
+                        } catch (e: CancellationException) {
+                            if (!currentCoroutineContext().isActive) {
+                                throw e
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            activeItems.remove(it)
+                        }
+                    }
                 }
-            }
-            kotlin.runCatching {
                 stopJobs.awaitAll()
+            } finally {
+                stopping = false
             }
-        } finally {
-            stopping = false
         }
     }
 

@@ -47,7 +47,8 @@ class DownloadListFileStorage(
                     .forEach { batch ->
                         batch.map { (file, id) ->
                             async(Dispatchers.IO) {
-                                get(file, id)?.let { item -> map[id] = item }
+                                // 仅在 cacheLoadMutex 内扫盘读取，不嵌套获取 addLock/fileLocks，避免锁序死锁
+                                fileSaver.readObject<IDownloadItem>(file)?.let { item -> map[id] = item }
                             }
                         }.awaitAll()
                     }
@@ -63,28 +64,21 @@ class DownloadListFileStorage(
         }
     }
 
-    private suspend fun get(file: File, id: Long): IDownloadItem? {
-        return fileLocks.withLock(id) {
-            fileSaver.readObject(file)
-        }
-    }
-
     override suspend fun getById(id: Long): IDownloadItem? {
-        cachedItems?.get(id)?.let { return it }
+        cachedItems?.let { return it[id] }
         return withContext(Dispatchers.IO) {
-            get(getDownloadItemFile(id), id)?.also { item ->
-                cachedItems?.put(id, item)
-            }
+            ensureCacheLoaded()[id]
         }
     }
 
     private val addLock = Mutex()
     override suspend fun add(item: IDownloadItem) {
         withContext(Dispatchers.IO) {
+            val cache = ensureCacheLoaded()
             addLock.withLock {
                 fileLocks.withLock(item.id) {
                     fileSaver.writeObject(getDownloadItemFile(item.id), item)
-                    cachedItems?.put(item.id, item)
+                    cache[item.id] = item
                     val lastId = getLastId()
                     if (lastId < item.id) {
                         setLastId(item.id)
@@ -96,17 +90,27 @@ class DownloadListFileStorage(
 
     override suspend fun update(item: IDownloadItem) {
         withContext(Dispatchers.IO) {
+            val cache = ensureCacheLoaded()
             // we don't use same lock for all items , but create lock for each item
             fileLocks.withLock(item.id) {
+                // 若条目已被并发 removeById 删除，不再重新落盘或写回缓存，防止删后复活
+                if (!cache.containsKey(item.id)) {
+                    return@withLock
+                }
                 fileSaver.writeObject(getDownloadItemFile(item.id), item)
-                cachedItems?.put(item.id, item)
+                cache[item.id] = item
             }
         }
     }
 
     override suspend fun removeById(itemId: Long) {
-        getDownloadItemFile(itemId).delete()
-        cachedItems?.remove(itemId)
+        withContext(Dispatchers.IO) {
+            val cache = ensureCacheLoaded()
+            fileLocks.withLock(itemId) {
+                getDownloadItemFile(itemId).delete()
+                cache.remove(itemId)
+            }
+        }
     }
 
     override suspend fun remove(item: IDownloadItem) {

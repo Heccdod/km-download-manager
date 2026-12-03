@@ -61,4 +61,78 @@ class PerHostSettingsManagerTest {
         assertEquals(pathExact, manager.getSettingsForURL("https://example.com/vip/file.zip"))
         assertNull(manager.getSettingsForURL("https://example.com/public/file.zip"))
     }
+
+    @Test
+    fun matchesIpv6LiteralHostsWithPortWithoutPortAndWithPathPrefix() {
+        val ipv6WithPort = PerHostSettingsItem(host = "[::1]:8080", threadCount = 4)
+        val ipv6PathRule = PerHostSettingsItem(host = "[::1]/dl", threadCount = 12)
+        val ipv6NoPort = PerHostSettingsItem(host = "[2001:db8::1]", threadCount = 6)
+        val ipv6FullWithPortAndPath = PerHostSettingsItem(host = "[2001:db8::1]:8443/files/*", threadCount = 16)
+        val regularWithPort = PerHostSettingsItem(host = "cdn.local:9000", threadCount = 8)
+
+        val manager = PerHostSettingsManager(
+            FakeStorage(
+                listOf(
+                    ipv6WithPort,
+                    ipv6PathRule,
+                    ipv6NoPort,
+                    ipv6FullWithPortAndPath,
+                    regularWithPort,
+                )
+            )
+        )
+
+        // IPv6 字面量 + 路径前缀规则应优先于同主机纯域名/端口规则，且不被 ':' 截断
+        assertEquals(ipv6PathRule, manager.getSettingsForURL("http://[::1]:8080/dl/file.zip"))
+        assertEquals(ipv6PathRule, manager.getSettingsForURL("http://[::1]/dl/file.zip"))
+        assertEquals(ipv6WithPort, manager.getSettingsForURL("http://[::1]:8080/other/file.zip"))
+        assertEquals(ipv6WithPort, manager.getSettingsForHost("[::1]:8080"))
+        assertEquals(ipv6WithPort, manager.getSettingsForHost("[::1]"))
+        assertEquals(ipv6WithPort, manager.getSettingsForHost("::1"))
+
+        // 不带端口与带端口路径通配符的完整 IPv6 地址
+        assertEquals(ipv6FullWithPortAndPath, manager.getSettingsForURL("https://[2001:db8::1]:8443/files/pkg.tar.gz"))
+        assertEquals(ipv6NoPort, manager.getSettingsForURL("https://[2001:db8::1]/public/readme.txt"))
+        assertEquals(ipv6NoPort, manager.getSettingsForHost("[2001:db8::1]:9999"))
+
+        // 不同 IPv6 主机不应误命中
+        assertNull(manager.getSettingsForURL("http://[::2]:8080/dl/file.zip"))
+
+        // 常规 host:port 行为保持不变
+        assertEquals(regularWithPort, manager.getSettingsForURL("http://cdn.local:9000/a.bin"))
+        assertEquals(regularWithPort, manager.getSettingsForHost("cdn.local:9000"))
+    }
+
+    @Test
+    fun matchesUncompressedIpv6LiteralRulesViaRfc5952Canonicalization() {
+        val expandedLoopbackPort = PerHostSettingsItem(host = "[0:0:0:0:0:0:0:1]:8080", threadCount = 4)
+        val expandedLoopbackPath = PerHostSettingsItem(host = "[0:0:0:0:0:0:0:1]/dl", threadCount = 12)
+        val expandedDocIpv6 = PerHostSettingsItem(host = "[2001:0db8::0001]:443", threadCount = 8)
+        val bareExpandedIpv6 = PerHostSettingsItem(host = "2001:0db8:0000:0000::0002", threadCount = 6)
+
+        val manager = PerHostSettingsManager(
+            FakeStorage(
+                listOf(
+                    expandedLoopbackPort,
+                    expandedLoopbackPath,
+                    expandedDocIpv6,
+                    bareExpandedIpv6,
+                )
+            )
+        )
+
+        // 非压缩 IPv6 规则应与压缩/非压缩 URL 及主机查询双向一致命中
+        assertEquals(expandedDocIpv6, manager.getSettingsForURL("https://[2001:0db8::0001]:443/a.zip"))
+        assertEquals(expandedDocIpv6, manager.getSettingsForURL("https://[2001:db8::1]:443/a.zip"))
+        assertEquals(expandedDocIpv6, manager.getSettingsForHost("2001:0db8::0001"))
+        assertEquals(expandedDocIpv6, manager.getSettingsForHost("[2001:db8::1]:8443"))
+
+        assertEquals(expandedLoopbackPath, manager.getSettingsForURL("http://[::1]:8080/dl/file.zip"))
+        assertEquals(expandedLoopbackPath, manager.getSettingsForURL("http://[0:0:0:0:0:0:0:1]:8080/dl/file.zip"))
+        assertEquals(expandedLoopbackPort, manager.getSettingsForURL("http://[::1]:8080/other/file.zip"))
+        assertEquals(expandedLoopbackPort, manager.getSettingsForHost("[::1]"))
+
+        assertEquals(bareExpandedIpv6, manager.getSettingsForURL("https://[2001:db8::2]/pkg.bin"))
+        assertNull(manager.getSettingsForURL("https://[2001:db8::3]/pkg.bin"))
+    }
 }
