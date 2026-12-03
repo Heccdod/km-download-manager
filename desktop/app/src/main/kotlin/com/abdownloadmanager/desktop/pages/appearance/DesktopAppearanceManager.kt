@@ -14,15 +14,21 @@ import ir.amirab.util.flow.combineStateFlows
 import ir.amirab.util.flow.mapStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 data class EffectiveBackgroundRenderState(
     val bitmap: ImageBitmap?,
@@ -36,6 +42,104 @@ private data class ThemeBackdropKey(
     val backgroundPresetId: String?,
     val customBackgroundPath: String?,
 )
+
+private sealed interface WallpaperSource {
+    val cacheSourceId: String
+
+    data class Resource(val resourcePath: String) : WallpaperSource {
+        override val cacheSourceId: String = "res:$resourcePath"
+    }
+
+    data class LocalFile(
+        val absolutePath: String,
+        val lastModified: Long,
+        val length: Long,
+    ) : WallpaperSource {
+        override val cacheSourceId: String = "file:$absolutePath:$lastModified:$length"
+    }
+}
+
+private data class WallpaperRenderRequest(
+    val source: WallpaperSource,
+    val blurBucket: Int,
+) {
+    val blurRadiusDp: Float
+        get() = blurBucket / 10f
+}
+
+internal data class WallpaperCacheKey(
+    val sourceId: String,
+    val blurBucket: Int,
+    val maxDimensionPx: Int,
+)
+
+/**
+ * 离屏预模糊壁纸 LRU 缓存：
+ * - 按（图片来源 + 模糊半径 0.1dp 桶 + 最大边长）缓存已处理的 ImageBitmap，命中时直接复用；
+ * - 额外缓存最近一张壁纸的原始字节流，拖动模糊滑块时无需反复读取磁盘。
+ */
+internal class ProcessedWallpaperCache(
+    private val maxEntries: Int = 8,
+) {
+    private val lock = Any()
+    private val bitmapCache = object : LinkedHashMap<WallpaperCacheKey, ImageBitmap>(maxEntries + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<WallpaperCacheKey, ImageBitmap>?): Boolean {
+            return size > maxEntries
+        }
+    }
+    private var lastRawSourceId: String? = null
+    private var lastRawBytes: ByteArray? = null
+
+    private val hits = AtomicInteger(0)
+    private val misses = AtomicInteger(0)
+
+    fun hitCount(): Int = hits.get()
+    fun missCount(): Int = misses.get()
+    fun cacheSize(): Int = synchronized(lock) { bitmapCache.size }
+
+    fun getOrProcess(
+        sourceId: String,
+        blurRadiusDp: Float,
+        maxDimensionPx: Int = CustomIconLoader.DEFAULT_BLURRED_WALLPAPER_MAX_DIM_PX,
+        bytesProvider: () -> ByteArray?,
+    ): ImageBitmap? {
+        val safeBlur = blurRadiusDp.takeIf { it.isFinite() }?.coerceIn(0f, 32f) ?: 0f
+        val blurBucket = (safeBlur * 10f).roundToInt()
+        val effectiveMaxDim = if (blurBucket > 0) maxDimensionPx else 0
+        val key = WallpaperCacheKey(
+            sourceId = sourceId,
+            blurBucket = blurBucket,
+            maxDimensionPx = effectiveMaxDim,
+        )
+        synchronized(lock) {
+            bitmapCache[key]?.let { cached ->
+                hits.incrementAndGet()
+                return cached
+            }
+        }
+        misses.incrementAndGet()
+
+        val rawBytes = synchronized(lock) {
+            if (lastRawSourceId == sourceId) lastRawBytes else null
+        } ?: bytesProvider()?.also { loaded ->
+            synchronized(lock) {
+                lastRawSourceId = sourceId
+                lastRawBytes = loaded
+            }
+        } ?: return null
+
+        val processed = CustomIconLoader.loadProcessedWallpaperBitmap(
+            bytes = rawBytes,
+            blurRadiusDp = blurBucket / 10f,
+            maxDimensionPx = maxDimensionPx,
+        ) ?: return null
+
+        synchronized(lock) {
+            bitmapCache[key] = processed
+        }
+        return processed
+    }
+}
 
 /**
  * 桌面端外观自定义管理器（负责窗口背景跟随主题/独立预设/图片导入、透明度/模糊度调节、功能栏色彩与图标自定义）
@@ -108,9 +212,11 @@ class DesktopAppearanceManager(
     private val _toolbarIconOverrides = MutableStateFlow<Map<ToolbarActionId, IconSource>>(emptyMap())
     val toolbarIconOverrides = _toolbarIconOverrides.asStateFlow()
 
+    private val wallpaperCache = ProcessedWallpaperCache(maxEntries = 8)
+
     init {
         observeThemeBackdropChanges()
-        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
+        observeBackgroundRenderRequests()
         refreshToolbarIconsAsync(_config.value)
     }
 
@@ -141,8 +247,90 @@ class DesktopAppearanceManager(
                             )
                         }
                     }
-                    refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
                 }
+        }
+    }
+
+    private fun observeBackgroundRenderRequests() {
+        scope.launch(Dispatchers.IO) {
+            combine(config, themeManager.currentThemeColor) { cfg, themeColors ->
+                resolveBackgroundRenderRequest(cfg, themeColors)
+            }
+                .distinctUntilChanged()
+                .collectLatest { request ->
+                    if (request == null) {
+                        _currentBackgroundBitmap.value = null
+                        return@collectLatest
+                    }
+                    val rendered = renderWallpaperFromCache(request)
+                    // 离屏渲染为同步 CPU 操作，写入状态前检查协程取消，防止快切无背景/拖滑块时废弃帧回写
+                    currentCoroutineContext().ensureActive()
+                    _currentBackgroundBitmap.value = rendered
+                }
+        }
+    }
+
+    private fun resolveBackgroundRenderRequest(
+        cfg: AppearanceCustomizationConfig,
+        themeColors: MyColors,
+    ): WallpaperRenderRequest? {
+        val themePreset = if (cfg.backgroundMode == BackgroundMode.FOLLOW_THEME) {
+            findBuiltinBackgroundPreset(themeColors.backgroundPresetId)
+        } else {
+            null
+        }
+        val hasCustomThemeBg = cfg.backgroundMode == BackgroundMode.FOLLOW_THEME &&
+            !themeColors.customBackgroundPath.isNullOrBlank()
+        val hasThemePreset = cfg.backgroundMode == BackgroundMode.FOLLOW_THEME && themePreset != null
+
+        val source: WallpaperSource? = when (cfg.backgroundMode) {
+            BackgroundMode.NONE -> null
+            BackgroundMode.FOLLOW_THEME -> {
+                resolveLocalFileSource(themeColors.customBackgroundPath)
+                    ?: themePreset?.let { WallpaperSource.Resource(it.resourcePath) }
+            }
+
+            BackgroundMode.PRESET -> {
+                val preset = findBuiltinBackgroundPreset(cfg.selectedPresetId)
+                    ?: BUILTIN_BACKGROUND_PRESETS.first()
+                WallpaperSource.Resource(preset.resourcePath)
+            }
+
+            BackgroundMode.CUSTOM_FILE -> resolveLocalFileSource(cfg.customBackgroundPath)
+        }
+        if (source == null) return null
+
+        val resolvedBlur = when {
+            hasCustomThemeBg || hasThemePreset -> (themeColors.backgroundBlurRadiusDp ?: cfg.backgroundBlurRadiusDp).coerceIn(0f, 24f)
+            else -> cfg.backgroundBlurRadiusDp
+        }.coerceIn(0f, 32f)
+
+        return WallpaperRenderRequest(
+            source = source,
+            blurBucket = (resolvedBlur * 10f).roundToInt(),
+        )
+    }
+
+    private fun resolveLocalFileSource(path: String?): WallpaperSource.LocalFile? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        return WallpaperSource.LocalFile(
+            absolutePath = file.absolutePath,
+            lastModified = file.lastModified(),
+            length = file.length(),
+        )
+    }
+
+    private fun renderWallpaperFromCache(request: WallpaperRenderRequest): ImageBitmap? {
+        return wallpaperCache.getOrProcess(
+            sourceId = request.source.cacheSourceId,
+            blurRadiusDp = request.blurRadiusDp,
+        ) {
+            when (val src = request.source) {
+                is WallpaperSource.Resource -> CustomIconLoader.readResourceBytes(src.resourcePath)
+                is WallpaperSource.LocalFile -> CustomIconLoader.readImageBytes(File(src.absolutePath))
+            }
         }
     }
 
@@ -180,7 +368,6 @@ class DesktopAppearanceManager(
                 useThemeDefaultBackdropTuning = true,
             )
         }
-        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
     }
 
     fun selectPresetBackground(presetId: String) {
@@ -193,7 +380,6 @@ class DesktopAppearanceManager(
                 backgroundReadabilityOverlay = preset.defaultReadabilityOverlay,
             )
         }
-        refreshBackgroundBitmapAsync(_config.value, themeManager.currentThemeColor.value)
     }
 
     fun disableBackground() {
@@ -257,7 +443,9 @@ class DesktopAppearanceManager(
                     customBackgroundPath = destFile.absolutePath,
                 )
             }
-            _currentBackgroundBitmap.value = decoded
+            if (_config.value.backgroundBlurRadiusDp <= 0f) {
+                _currentBackgroundBitmap.value = decoded
+            }
             true
         }.getOrDefault(false)
     }
@@ -376,32 +564,6 @@ class DesktopAppearanceManager(
         appSettings.toolbarColoredIcons.value = true
         scope.launch(Dispatchers.IO) {
             pathsToDelete.forEach { runCatching { File(it).delete() } }
-        }
-    }
-
-    private fun refreshBackgroundBitmapAsync(
-        cfg: AppearanceCustomizationConfig,
-        themeColors: MyColors,
-    ) {
-        scope.launch(Dispatchers.IO) {
-            val bitmap = when (cfg.backgroundMode) {
-                BackgroundMode.FOLLOW_THEME -> {
-                    loadPreviewBitmap(themeColors.backgroundPresetId, themeColors.customBackgroundPath)
-                }
-
-                BackgroundMode.NONE -> null
-                BackgroundMode.PRESET -> {
-                    val preset = findBuiltinBackgroundPreset(cfg.selectedPresetId)
-                        ?: BUILTIN_BACKGROUND_PRESETS.first()
-                    CustomIconLoader.loadResourceBitmap(preset.resourcePath)
-                }
-
-                BackgroundMode.CUSTOM_FILE -> {
-                    val file = cfg.customBackgroundPath?.let(::File)
-                    if (file != null && file.exists()) CustomIconLoader.loadImageBitmap(file) else null
-                }
-            }
-            _currentBackgroundBitmap.value = bitmap
         }
     }
 

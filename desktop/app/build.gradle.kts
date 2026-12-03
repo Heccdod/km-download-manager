@@ -96,7 +96,59 @@ aboutLibraries {
     }
 }
 
-val isAOTEnabled = false
+fun isLinuxDisplayOrXvfbAvailable(): Boolean {
+    if (!System.getenv("DISPLAY").isNullOrBlank()) return true
+    val pathEnv = System.getenv("PATH").orEmpty()
+    return pathEnv.split(File.pathSeparatorChar)
+        .asSequence()
+        .filter { it.isNotBlank() }
+        .any { dir ->
+            val candidate = File(dir, "Xvfb")
+            candidate.isFile && candidate.canExecute()
+        }
+}
+
+// Windows 默认开启 Java 25 AOTCache；Linux 仅在存在 DISPLAY 或 PATH 可找到 Xvfb 时默认开启
+// （防止无 Xvfb 的精简/ARM Linux CI Runner 在 generateReleaseAotCache 启动 Xvfb 时抛 IOException）；
+// macOS 上游暂不支持；全程支持通过 -PenableAOT=false / -PenableAOT=true 显式覆写
+val isAOTEnabled = providers.gradleProperty("enableAOT")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(Platform.isWindows() || (Platform.isLinux() && isLinuxDisplayOrXvfbAvailable()))
+    .get()
+
+configurations.named("runtimeClasspath") {
+    resolutionStrategy.dependencySubstitution {
+        // Compose Multiplatform 1.12 中以下 5 组 org.jetbrains.* 模块为空壳重定向 JAR（0 个 .class 文件），
+        // 在运行时类路径直接替换为规范 androidx.* 实现以消除重复 JAR 扫描开销；
+        // 版本号统一由 gradle/libs.versions.toml 管理并与 compose 传递版本对齐（且 Gradle 默认取高版本，升级 compose 不会降级）；
+        // com.typesafe:config 与项目自身 :shared:config 属于不同 groupId 与包名，予以保留。
+        val composeVersion = libs.versions.compose.get()
+        val lifecycleComposeVersion = libs.versions.androidxLifecycleCompose.get()
+        val navigationEventVersion = libs.versions.androidxNavigationEvent.get()
+        val savedstateVersion = libs.versions.androidxSavedstate.get()
+
+        substitute(module("org.jetbrains.compose.runtime:runtime"))
+            .using(module("androidx.compose.runtime:runtime:$composeVersion"))
+        substitute(module("org.jetbrains.compose.runtime:runtime-desktop"))
+            .using(module("androidx.compose.runtime:runtime-desktop:$composeVersion"))
+        substitute(module("org.jetbrains.compose.runtime:runtime-saveable"))
+            .using(module("androidx.compose.runtime:runtime-saveable:$composeVersion"))
+        substitute(module("org.jetbrains.compose.runtime:runtime-saveable-desktop"))
+            .using(module("androidx.compose.runtime:runtime-saveable-desktop:$composeVersion"))
+        substitute(module("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose"))
+            .using(module("androidx.lifecycle:lifecycle-runtime-compose:$lifecycleComposeVersion"))
+        substitute(module("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop"))
+            .using(module("androidx.lifecycle:lifecycle-runtime-compose-desktop:$lifecycleComposeVersion"))
+        substitute(module("org.jetbrains.androidx.navigationevent:navigationevent-compose"))
+            .using(module("androidx.navigationevent:navigationevent-compose:$navigationEventVersion"))
+        substitute(module("org.jetbrains.androidx.navigationevent:navigationevent-compose-desktop"))
+            .using(module("androidx.navigationevent:navigationevent-compose-desktop:$navigationEventVersion"))
+        substitute(module("org.jetbrains.androidx.savedstate:savedstate-compose"))
+            .using(module("androidx.savedstate:savedstate-compose:$savedstateVersion"))
+        substitute(module("org.jetbrains.androidx.savedstate:savedstate-compose-desktop"))
+            .using(module("androidx.savedstate:savedstate-compose-desktop:$savedstateVersion"))
+    }
+}
 
 tasks.processResources {
     from(tasks.named("exportLibraryDefinitions"))
@@ -123,6 +175,9 @@ nucleus {
 
         // Define the main class for the application.
         mainClass = "$desktopPackageName.AppKt"
+        // 精准关闭 Skiko 启动期 setSystemLookAndFeel()，消除 zh-CN Windows 同步扫描 589 个系统字体，
+        // 同时完整保留 compose.application.configure.swing.globals=true 带来的 Linux HiDPI autodpi 与 macOS 菜单栏配置
+        jvmArgs("-Dskiko.rendering.laf.global=false")
         additionalLaunchers {
             create(cliBinaryName) {
                 mainClass = "$desktopPackageName.cli.CliAppKt"
@@ -250,6 +305,7 @@ fun defaultJvmArgs(): Array<String> {
 //        add("-Djpackage.app-version=1.0.0")
         add("-Dcompose.application.resources.dir=${appDir("resources")}")
         add("-Dcompose.application.configure.swing.globals=true")
+        add("-Dskiko.rendering.laf.global=false")
         add("--enable-native-access=ALL-UNNAMED")
         add("-Dnucleus.executable.type=dev")
         add("-Dnucleus.app.id=${getAppName()}")

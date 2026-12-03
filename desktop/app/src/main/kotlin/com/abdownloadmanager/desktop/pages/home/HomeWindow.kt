@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -19,6 +18,7 @@ import androidx.compose.ui.window.v2.WindowSizeProvider
 import androidx.compose.ui.window.v2.rememberWindowState
 import com.abdownloadmanager.desktop.AppComponent
 import com.abdownloadmanager.desktop.utils.AppInfo
+import com.abdownloadmanager.desktop.utils.FirstFrameSignal
 import com.abdownloadmanager.desktop.window.custom.CustomWindow
 import com.abdownloadmanager.desktop.window.custom.isMinimizedOrNull
 import com.abdownloadmanager.desktop.window.custom.placementOrNull
@@ -30,7 +30,6 @@ import com.abdownloadmanager.shared.util.mvi.HandleEffects
 import com.abdownloadmanager.shared.util.rememberChild
 import com.abdownloadmanager.shared.util.ui.icon.MyIcons
 import com.abdownloadmanager.shared.util.ui.myColors
-import ir.amirab.util.ifThen
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -89,15 +88,13 @@ private fun HomeWindow(
             backgroundLayer = {
                 val bmp = effectiveBackground.bitmap
                 if (bmp != null) {
+                    // 壁纸已在 IO 线程通过 Skia 离屏降采样并预模糊一次，此处直接渲染以避免每帧实时 GPU blur 与首帧 glFinish 阻塞
                     Image(
                         bitmap = bmp,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .ifThen(effectiveBackground.blurRadiusDp > 0f) {
-                                blur(effectiveBackground.blurRadiusDp.dp)
-                            }
                             .alpha(effectiveBackground.opacity),
                     )
                     if (effectiveBackground.readabilityOverlay > 0f) {
@@ -145,6 +142,11 @@ private fun HomeWindow(
             }
             BoxWithConstraints {
                 HomePage(homeComponent)
+                LaunchedEffect(Unit) {
+                    // 放在 BoxWithConstraints（子组合）内 HomePage 之后，确保 HomePage 表格/工具栏完成首帧绘制后再发出信号
+                    withFrameNanos { }
+                    FirstFrameSignal.markRendered()
+                }
             }
         }
     }

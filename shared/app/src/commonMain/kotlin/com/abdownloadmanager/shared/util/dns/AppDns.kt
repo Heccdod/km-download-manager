@@ -11,9 +11,19 @@ import java.net.InetAddress
 
 
 class AppDns(
-    private val parentClient: OkHttpClient,
-    private val dnsOptionProvider: DnsOptionProvider
+    parentClientProvider: () -> OkHttpClient,
+    private val dnsOptionProvider: DnsOptionProvider,
 ) : Dns {
+    constructor(
+        parentClient: OkHttpClient,
+        dnsOptionProvider: DnsOptionProvider,
+    ) : this(
+        parentClientProvider = { parentClient },
+        dnsOptionProvider = dnsOptionProvider,
+    )
+
+    // 仅在使用 DoH 时才解析底层 OkHttpClient，避免构造 AppDns 时提前触发 SSL/cacerts 初始化
+    private val parentClient: OkHttpClient by lazy(parentClientProvider)
 
     private var lastUsedDns = singleEntryCache<DNSOption, Dns>(
         threadSafe = true,

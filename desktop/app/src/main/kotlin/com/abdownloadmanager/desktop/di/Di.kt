@@ -223,12 +223,13 @@ val downloaderModule = module {
         UserAgentProviderFromSettings(get())
     }
     single<HttpDownloaderClient> {
-        OkHttpHttpDownloaderClient(
-            get(),
-            get(),
-            get(),
-            get(),
-            get(),
+        val okHttpClientLazy: Lazy<OkHttpClient> = inject()
+        OkHttpHttpDownloaderClient.createLazy(
+            okHttpClientProvider = { okHttpClientLazy.value },
+            customUserAgentProvider = get(),
+            proxyStrategyProvider = get(),
+            systemProxySelectorProvider = get(),
+            autoConfigurableProxyProvider = get(),
         )
     }
     single {
@@ -501,48 +502,50 @@ val updaterModule = module {
     }
     single<UpdateChecker> {
         val appSettingsStorage: AppSettingsStorage = get()
-        val baseHttpClient: OkHttpClient = get()
+        val baseHttpClientLazy: Lazy<OkHttpClient> = inject()
         val proxyStrategyProvider: ProxyStrategyProvider = get()
         val systemProxySelectorProvider: SystemProxySelectorProvider = get()
         val autoConfigurableProxyProvider: AutoConfigurableProxyProvider = get()
-        val updaterHttpClient = baseHttpClient.newBuilder()
-            .proxySelector(object : java.net.ProxySelector() {
-                override fun select(uri: java.net.URI?): List<java.net.Proxy> {
-                    val url = uri?.toString()
-                    return when (val strategy = url?.let { proxyStrategyProvider.getProxyStrategyFor(it) }) {
-                        null, ir.amirab.downloader.connection.proxy.ProxyStrategy.Direct -> listOf(java.net.Proxy.NO_PROXY)
-                        ir.amirab.downloader.connection.proxy.ProxyStrategy.UseSystem -> {
-                            (systemProxySelectorProvider.getSystemProxySelector() ?: getDefault()).select(uri)
-                        }
-                        is ir.amirab.downloader.connection.proxy.ProxyStrategy.ByScript -> {
-                            (autoConfigurableProxyProvider.getAutoConfigurableProxy(strategy.scriptPath) ?: getDefault()).select(uri)
-                        }
-                        is ir.amirab.downloader.connection.proxy.ProxyStrategy.ManualProxy -> {
-                            val proxy = strategy.proxy
-                            val type = when (proxy.type) {
-                                ir.amirab.downloader.connection.proxy.ProxyType.HTTP -> java.net.Proxy.Type.HTTP
-                                ir.amirab.downloader.connection.proxy.ProxyType.SOCKS -> java.net.Proxy.Type.SOCKS
-                            }
-                            listOf(java.net.Proxy(type, java.net.InetSocketAddress(proxy.host, proxy.port)))
-                        }
-                    }
-                }
-
-                override fun connectFailed(
-                    uri: java.net.URI?,
-                    sa: java.net.SocketAddress?,
-                    ioe: java.io.IOException?,
-                ) {
-                    // no-op
-                }
-            })
-            .build()
         GithubUpdateChecker(
             currentVersion = AppVersion.get(),
             githubApi = GithubApi(
                 owner = SharedConstants.projectGithubOwner,
                 repo = SharedConstants.projectGithubRepo,
-                client = updaterHttpClient,
+                // 延迟到实际检查更新时在 IO 线程构建 OkHttpClient，防止首帧挂载 ShowUpdaterDialog 时在 EDT 同步初始化 SSL
+                clientProvider = {
+                    baseHttpClientLazy.value.newBuilder()
+                        .proxySelector(object : java.net.ProxySelector() {
+                            override fun select(uri: java.net.URI?): List<java.net.Proxy> {
+                                val url = uri?.toString()
+                                return when (val strategy = url?.let { proxyStrategyProvider.getProxyStrategyFor(it) }) {
+                                    null, ir.amirab.downloader.connection.proxy.ProxyStrategy.Direct -> listOf(java.net.Proxy.NO_PROXY)
+                                    ir.amirab.downloader.connection.proxy.ProxyStrategy.UseSystem -> {
+                                        (systemProxySelectorProvider.getSystemProxySelector() ?: getDefault()).select(uri)
+                                    }
+                                    is ir.amirab.downloader.connection.proxy.ProxyStrategy.ByScript -> {
+                                        (autoConfigurableProxyProvider.getAutoConfigurableProxy(strategy.scriptPath) ?: getDefault()).select(uri)
+                                    }
+                                    is ir.amirab.downloader.connection.proxy.ProxyStrategy.ManualProxy -> {
+                                        val proxy = strategy.proxy
+                                        val type = when (proxy.type) {
+                                            ir.amirab.downloader.connection.proxy.ProxyType.HTTP -> java.net.Proxy.Type.HTTP
+                                            ir.amirab.downloader.connection.proxy.ProxyType.SOCKS -> java.net.Proxy.Type.SOCKS
+                                        }
+                                        listOf(java.net.Proxy(type, java.net.InetSocketAddress(proxy.host, proxy.port)))
+                                    }
+                                }
+                            }
+
+                            override fun connectFailed(
+                                uri: java.net.URI?,
+                                sa: java.net.SocketAddress?,
+                                ioe: java.io.IOException?,
+                            ) {
+                                // no-op
+                            }
+                        })
+                        .build()
+                },
             ),
             includePreReleasesProvider = { appSettingsStorage.receivePreReleaseUpdates.value },
         )
@@ -792,7 +795,11 @@ val appModule = module {
             .build()
     }
     single<AppDns> {
-        AppDns(get<OkHttpClient>(BaseOKHttpClientQualifier), get())
+        val baseClientLazy: Lazy<OkHttpClient> = inject(BaseOKHttpClientQualifier)
+        AppDns(
+            parentClientProvider = { baseClientLazy.value },
+            dnsOptionProvider = get(),
+        )
     }
     single<OkHttpClient> {
         val baseClient = get<OkHttpClient>(BaseOKHttpClientQualifier)

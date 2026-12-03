@@ -6,6 +6,11 @@ compose = "1.12.1"
 # don't remove it! It's used without using accessors!
 # This should be updated with [compose] version
 skiko = "0.150.1"
+# 以下 3 项与 [compose] 传递引入的 androidx 版本对齐，用于 desktop/app 运行时替换 JetBrains 空壳桥接 JAR；
+# Gradle 默认采用最高版本冲突策略，后续升级 compose 若引入更高版本仍会自动选用高版本，不会反向降级
+androidxLifecycleCompose = "2.11.0"
+androidxNavigationEvent = "1.1.1"
+androidxSavedstate = "1.4.0"
 kotlin-serialization = "1.11.0"
 okhttp = "5.5.0"
 okio = "3.18.2"

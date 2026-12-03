@@ -3,6 +3,7 @@ package com.abdownloadmanager.desktop
 import com.abdownloadmanager.desktop.di.Di
 import com.abdownloadmanager.desktop.repository.AppRepository
 import com.abdownloadmanager.desktop.ui.Ui
+import com.abdownloadmanager.desktop.utils.FirstFrameSignal
 import com.abdownloadmanager.desktop.utils.GlobalAppExceptionHandler
 import com.abdownloadmanager.desktop.integration.SiteSyncBridge
 import com.abdownloadmanager.desktop.nativemessaging.NativeMessaging
@@ -16,9 +17,13 @@ import com.abdownloadmanager.shared.util.appinfo.PreviousVersion
 import com.abdownloadmanager.shared.util.keepawake.KeepAwakeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
 import org.koin.core.component.KoinComponent
+import org.koin.core.component.get
 import org.koin.core.component.inject
 
 /**
@@ -62,6 +67,14 @@ class MainApplication : AutoCloseable,
                     runCatching { clipboardMonitorService.boot() }
                     runCatching { previousVersion.boot() }
                     runCatching { browserNativeMessaging.boot() }
+                }
+                // 首帧渲染完成后在后台 IO 线程预热 OkHttpClient / SSL 证书库，既避免首帧/EDT 竞争 cacerts SHA2 校验，又保证首次下载零冷启动抖动
+                applicationScope.launch(Dispatchers.IO) {
+                    withTimeoutOrNull(8_000L) {
+                        FirstFrameSignal.awaitDone()
+                    }
+                    delay(150L)
+                    runCatching { get<OkHttpClient>() }
                 }
                 Ui.boot(appArguments)
                 // at this point the single instance is fully functional

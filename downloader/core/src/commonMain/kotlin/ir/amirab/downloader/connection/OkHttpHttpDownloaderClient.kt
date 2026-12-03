@@ -11,13 +11,48 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.util.concurrent.TimeUnit
 
-class OkHttpHttpDownloaderClient(
-    private val okHttpClient: OkHttpClient,
+class OkHttpHttpDownloaderClient private constructor(
+    okHttpClientProvider: () -> OkHttpClient,
     private val customUserAgentProvider: UserAgentProvider,
     private val proxyStrategyProvider: ProxyStrategyProvider,
     private val systemProxySelectorProvider: SystemProxySelectorProvider,
     private val autoConfigurableProxyProvider: AutoConfigurableProxyProvider,
 ) : HttpDownloaderClient() {
+    /**
+     * 保留原单一公开 5 参构造函数，避免调用方使用泛型 DI `get()` 时发生重载推断歧义（如 Android 端）。
+     */
+    constructor(
+        okHttpClient: OkHttpClient,
+        customUserAgentProvider: UserAgentProvider,
+        proxyStrategyProvider: ProxyStrategyProvider,
+        systemProxySelectorProvider: SystemProxySelectorProvider,
+        autoConfigurableProxyProvider: AutoConfigurableProxyProvider,
+    ) : this(
+        okHttpClientProvider = { okHttpClient },
+        customUserAgentProvider = customUserAgentProvider,
+        proxyStrategyProvider = proxyStrategyProvider,
+        systemProxySelectorProvider = systemProxySelectorProvider,
+        autoConfigurableProxyProvider = autoConfigurableProxyProvider,
+    )
+
+    // 按需初始化底层 OkHttpClient，避免恢复历史任务列表时在启动关键路径上同步触发 SSL/cacerts 校验
+    private val okHttpClient: OkHttpClient by lazy(okHttpClientProvider)
+
+    companion object {
+        fun createLazy(
+            okHttpClientProvider: () -> OkHttpClient,
+            customUserAgentProvider: UserAgentProvider,
+            proxyStrategyProvider: ProxyStrategyProvider,
+            systemProxySelectorProvider: SystemProxySelectorProvider,
+            autoConfigurableProxyProvider: AutoConfigurableProxyProvider,
+        ): OkHttpHttpDownloaderClient = OkHttpHttpDownloaderClient(
+            okHttpClientProvider = okHttpClientProvider,
+            customUserAgentProvider = customUserAgentProvider,
+            proxyStrategyProvider = proxyStrategyProvider,
+            systemProxySelectorProvider = systemProxySelectorProvider,
+            autoConfigurableProxyProvider = autoConfigurableProxyProvider,
+        )
+    }
     private fun newCall(
         downloadCredentials: IHttpBasedDownloadCredentials,
         start: Long?,

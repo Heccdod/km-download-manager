@@ -1,6 +1,8 @@
 package com.abdownloadmanager.github
 
 import ir.amirab.util.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -34,10 +36,27 @@ data class Release(
 class GithubApi(
     private val owner: String,
     private val repo: String,
-    private val client: OkHttpClient,
+    clientProvider: () -> OkHttpClient,
 ) {
+    constructor(
+        owner: String,
+        repo: String,
+        client: OkHttpClient,
+    ) : this(
+        owner = owner,
+        repo = repo,
+        clientProvider = { client },
+    )
+
+    // 按需懒加载 OkHttpClient，避免构造 UpdateChecker/UpdateComponent 时在 EDT 上同步触发 SSL/cacerts 初始化
+    private val client: OkHttpClient by lazy(clientProvider)
+
     val json = Json {
         ignoreUnknownKeys = true
+    }
+
+    private suspend fun getClientOnIo(): OkHttpClient {
+        return withContext(Dispatchers.IO) { client }
     }
 
     suspend fun getLatestReleases(): Release {
@@ -46,7 +65,7 @@ class GithubApi(
     }
 
     suspend fun getLatestReleaseOrNull(): Release? {
-        val response = client.newCall(
+        val response = getClientOnIo().newCall(
             Request.Builder()
                 .header("Accept", "application/vnd.github+json")
                 .url("https://api.github.com/repos/${owner}/${repo}/releases/latest")
@@ -67,7 +86,7 @@ class GithubApi(
     }
 
     suspend fun getReleases(perPage: Int = 20): List<Release> {
-        val response = client.newCall(
+        val response = getClientOnIo().newCall(
             Request.Builder()
                 .header("Accept", "application/vnd.github+json")
                 .url("https://api.github.com/repos/${owner}/${repo}/releases?per_page=$perPage")

@@ -39,6 +39,7 @@ import com.abdownloadmanager.desktop.ui.configurable.platform.PlatformConfigurab
 import com.abdownloadmanager.desktop.ui.widget.ShowMessageDialogs
 import com.abdownloadmanager.desktop.ui.widget.Tray
 import com.abdownloadmanager.desktop.utils.AppInfo
+import com.abdownloadmanager.desktop.utils.FirstFrameSignal
 import com.abdownloadmanager.desktop.utils.GlobalAppExceptionHandler
 import com.abdownloadmanager.desktop.utils.ProvideGlobalExceptionHandler
 import com.abdownloadmanager.desktop.utils.isInDebugMode
@@ -63,6 +64,7 @@ import ir.amirab.util.platform.isMac
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import org.koin.core.component.inject
@@ -111,9 +113,27 @@ object Ui : KoinComponent {
                 notificationManager = notificationManager,
             ) {
                 HandleEffectsForApp(appComponent)
-                SystemTray(appComponent)
 
                 HomeWindow(appComponent)
+
+                // 非静默启动时将托盘延后至主窗口首帧绘制后再挂载，避免启动前同步加载 NativeWindowsBridge DLL 与离屏场景；
+                // 静默启动（--background）必须立即挂载托盘，确保开机后台驻留可用
+                val deferSystemTray = remember {
+                    shouldDeferSystemTray(startSilent = AppArguments.get().startSilent)
+                }
+                var showTray by remember { mutableStateOf(!deferSystemTray) }
+                if (!showTray) {
+                    LaunchedEffect(Unit) {
+                        withTimeoutOrNull(1_500L) {
+                            FirstFrameSignal.awaitDone()
+                        }
+                        withFrameNanos { }
+                        showTray = true
+                    }
+                }
+                if (showTray) {
+                    SystemTray(appComponent)
+                }
                 SettingWindow(appComponent)
                 QueuesWindow(appComponent)
                 BatchDownloadWindow(appComponent)
@@ -205,6 +225,10 @@ private fun HandleEffectsForApp(appComponent: AppComponent) {
         }
     }
 }
+
+internal fun shouldDeferSystemTray(
+    startSilent: Boolean,
+): Boolean = !startSilent
 
 @Composable
 private fun SystemTray(
