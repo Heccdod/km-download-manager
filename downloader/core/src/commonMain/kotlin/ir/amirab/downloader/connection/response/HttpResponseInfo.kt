@@ -58,13 +58,14 @@ data class HttpResponseInfo(
         responseHeaders["content-type"].orEmpty().contains("text/html", ignoreCase = true)
     }
 
+    val fileNameFromHeader: String? by lazy {
+        responseHeaders["content-disposition"]
+            ?.let(::extractFileNameFromContentDisposition)
+            ?.takeIf { it.isNotBlank() }
+    }
+
     val fileName: String? by lazy {
-        run {
-            val nameFromHeader = responseHeaders["content-disposition"]?.let {
-                extractFileNameFromContentDisposition(it)
-            }
-            nameFromHeader ?: HttpUrlUtils.extractNameFromLink(requestUrl)
-        }
+        (fileNameFromHeader ?: HttpUrlUtils.extractNameFromLink(requestUrl))
             .orEmpty()
             .ifThen(isWebPage) {
                 FileNameUtil.replaceExtension(
