@@ -630,6 +630,7 @@ class HttpDownloadJob(
                     onNonResumableContentLengthChanged = { updatedLength ->
                         downloadItem.contentLength = updatedLength
                     },
+                    totalFileLength = { downloadItem.contentLength.takeIf { it > 0L } },
                 ).also { partDownloader: HttpPartDownloader ->
                     partDownloader.onTooManyErrors = {
                         onPartHaveToManyError(it)

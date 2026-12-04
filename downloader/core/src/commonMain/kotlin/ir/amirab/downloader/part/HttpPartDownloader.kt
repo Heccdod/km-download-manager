@@ -40,10 +40,14 @@ class HttpPartDownloader(
     minPartProvider: MinPartSizeProvider,
     val supportsRange: Boolean = true,
     val onNonResumableContentLengthChanged: ((Long) -> Unit)? = null,
+    val totalFileLength: () -> Long? = { null },
 ) : PartDownloader<RangedPart>(
     part = part,
     getDestWriter = getDestWriter
 ) {
+
+    @Volatile
+    private var preferOpenEndedRange: Boolean = false
 
 
     private suspend fun establishConnection(
@@ -116,10 +120,15 @@ class HttpPartDownloader(
         //we copy part because maybe part::to property will change during part split,
         //so we make backup of current part to validate http response
         val partCopy = part.copy()
+        val effectiveTotalLength = totalFileLength()?.takeIf { it > 0L }
+        val isTailOfFile = partCopy.to != null && effectiveTotalLength != null && partCopy.to == effectiveTotalLength - 1
+        val isSingleRemainingByte = partCopy.to != null && partCopy.current == partCopy.to
         val shouldOmitRange = !supportsRange && partCopy.current == 0L
+        val shouldOmitRangeEnd = !shouldOmitRange && (isTailOfFile || preferOpenEndedRange || isSingleRemainingByte)
+        val requestedTo = if (shouldOmitRange || shouldOmitRangeEnd) null else partCopy.to
         val conn = establishConnection(
             from = if (shouldOmitRange) null else partCopy.current,
-            to = if (shouldOmitRange) null else partCopy.to,
+            to = requestedTo,
         )
 //        thisLogger().info("connection established")
         if (stop || !currentCoroutineContext().isActive) {
@@ -142,6 +151,15 @@ class HttpPartDownloader(
                     actualLength = actualLen,
                 )
             }
+        }
+        // 识别把 Range end 误当左闭右开 [start, end) 的服务端，后续改发开放区间 bytes=start- 避免卡最后 1 字节
+        val responseRange = conn.responseInfo.contentRange?.range
+        if (requestedTo != null &&
+            responseRange != null &&
+            responseRange.first == partCopy.current &&
+            responseRange.last == requestedTo - 1
+        ) {
+            preferOpenEndedRange = true
         }
         val contentLength = conn.contentLength.let {
             if (it == -1L) {

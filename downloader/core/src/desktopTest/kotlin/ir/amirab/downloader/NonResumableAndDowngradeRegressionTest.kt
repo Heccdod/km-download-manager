@@ -551,4 +551,264 @@ class NonResumableAndDowngradeRegressionTest {
             tempDir.deleteRecursively()
         }
     }
+
+    /**
+     * 模拟将 Range end 误按左闭右开 [start, end) 处理的服务端（如 cet-bm.neea.edu.cn）：
+     * - 显式 end 且 start == end：返回 206、Content-Length: 0、无 Content-Range、空响应体
+     * - 显式 end 且 start < end：返回 206、Content-Range: bytes start-(end-1)/total，少发 1 字节
+     * - 开放区间 end == null：返回 206、Content-Range: bytes start-(total-1)/total，完整返回至文件末尾
+     */
+    private fun createExclusiveEndServerClient(
+        link: String,
+        payload: ByteArray,
+    ): ScriptedHttpClient {
+        val total = payload.size
+        fun buildRangeResponse(start: Long?, end: Long?): Pair<HttpResponseInfo, ByteArray> {
+            val s = (start ?: 0L).toInt()
+            if (end == null) {
+                val slice = payload.copyOfRange(s, total)
+                val info = HttpResponseInfo(
+                    statusCode = 206,
+                    message = "Partial Content",
+                    requestUrl = link,
+                    responseHeaders = mapOf(
+                        "accept-ranges" to "bytes",
+                        "content-range" to "bytes $s-${total - 1}/$total",
+                        "content-length" to "${slice.size}",
+                    ),
+                )
+                return info to slice
+            }
+            if (s.toLong() == end) {
+                val info = HttpResponseInfo(
+                    statusCode = 206,
+                    message = "Partial Content",
+                    requestUrl = link,
+                    responseHeaders = mapOf(
+                        "accept-ranges" to "bytes",
+                        "content-length" to "0",
+                    ),
+                )
+                return info to ByteArray(0)
+            }
+            val lastInclusive = minOf(end.toInt() - 1, total - 1)
+            val slice = payload.copyOfRange(s, lastInclusive + 1)
+            val info = HttpResponseInfo(
+                statusCode = 206,
+                message = "Partial Content",
+                requestUrl = link,
+                responseHeaders = mapOf(
+                    "accept-ranges" to "bytes",
+                    "content-range" to "bytes $s-$lastInclusive/$total",
+                    "content-length" to "${slice.size}",
+                ),
+            )
+            return info to slice
+        }
+
+        return ScriptedHttpClient(
+            onHead = { start, end -> buildRangeResponse(start, end).first },
+            onConnect = { start, end ->
+                val (info, slice) = buildRangeResponse(start, end)
+                Connection(
+                    source = Buffer().write(slice),
+                    contentLength = slice.size.toLong(),
+                    responseInfo = info,
+                )
+            },
+        )
+    }
+
+    @Test
+    fun exclusiveEndServerFullSinglePartUsesOpenEndedRange(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("kmdm_exclusive_end_full_").toFile()
+        try {
+            val totalSize = 114_793
+            val payload = ByteArray(totalSize) { ((it * 37 + 11) and 0xFF).toByte() }
+            val link = "https://cet-bm.example.edu/DownTestTicket"
+            val client = createExclusiveEndServerClient(link, payload)
+
+            val outFile = File(tempDir, "DownTestTicket.zip")
+            val dest = SimpleDownloadDestination(
+                file = outFile,
+                appendExtensionToIncompleteDownloads = true,
+                downloadId = 41L,
+                emptyFileCreator = EmptyFileCreator(
+                    diskStat = object : IDiskStat {
+                        override fun getRemainingSpace(path: File): Long = Long.MAX_VALUE
+                    },
+                    useSparseFile = { false },
+                ),
+            )
+            dest.outputSize = totalSize.toLong()
+            dest.prepareFile {}
+
+            // 单分片覆盖整文件（0..114792），因属于文件尾分片，首次即应发 start=0, end=null
+            val part = RangedPart(from = 0L, to = totalSize - 1L, current = 0L)
+            val downloader = HttpPartDownloader(
+                credentials = HttpDownloadCredentials(link = link),
+                getDestWriter = { dest.getWriterFor(part) },
+                part = part,
+                client = client,
+                speedLimiters = emptyList(),
+                strictMode = true,
+                partSplitLock = Any(),
+                minPartProvider = { 1024L },
+                supportsRange = true,
+                totalFileLength = { totalSize.toLong() },
+            )
+            downloader.start()
+            val status = withTimeout(10_000) {
+                downloader.statusFlow.first { it is PartDownloadStatus.Completed }
+            }
+            assertEquals(PartDownloadStatus.Completed, status)
+            assertEquals(listOf<Pair<Long?, Long?>>(0L to null), client.connectRanges, "尾分片首次应直接发送开放区间 Range: bytes=0- 且 1 次完成")
+            assertTrue(part.isCompleted)
+            assertEquals(totalSize.toLong(), part.current)
+
+            dest.onPartCancelled(part)
+            dest.onAllPartsCompleted()
+            assertTrue(outFile.exists())
+            assertEquals(totalSize.toLong(), outFile.length())
+            assertContentEquals(payload, outFile.readBytes())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exclusiveEndServerResumeLastSingleByteUsesOpenEndedRange(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("kmdm_exclusive_end_resume_1b_").toFile()
+        try {
+            val totalSize = 114_793
+            val payload = ByteArray(totalSize) { ((it * 41 + 3) and 0xFF).toByte() }
+            val link = "https://cet-bm.example.edu/DownTestTicket?resume=1b"
+            val client = createExclusiveEndServerClient(link, payload)
+
+            val dlDb = InMemoryDownloadListDb()
+            val partDb = InMemoryPartListDb()
+            val item = HttpDownloadItem(
+                link = link,
+                id = 42L,
+                folder = tempDir.absolutePath,
+                name = "DownTestTicket_99pct.zip",
+                contentLength = totalSize.toLong(),
+            )
+            dlDb.add(item)
+            // 模拟历史已卡在 99%（仅剩最后 1 字节：from=0, to=114792, current=114792）的续传任务
+            partDb.setParts(
+                item.id,
+                RangedParts(listOf(RangedPart(from = 0L, to = totalSize - 1L, current = totalSize - 1L))),
+            )
+
+            // 预写入前 114792 字节，最后 1 字节故意置为反码，确保真正经续传补齐
+            val preDest = SimpleDownloadDestination(
+                file = File(tempDir, item.name),
+                appendExtensionToIncompleteDownloads = true,
+                downloadId = item.id,
+                emptyFileCreator = EmptyFileCreator(
+                    diskStat = object : IDiskStat {
+                        override fun getRemainingSpace(path: File): Long = Long.MAX_VALUE
+                    },
+                    useSparseFile = { false },
+                ),
+            )
+            val preBytes = payload.copyOf()
+            preBytes[totalSize - 1] = (payload[totalSize - 1].toInt() xor 0xFF).toByte()
+            preDest.incompleteFile.writeBytes(preBytes)
+
+            val (manager, _, _) = createManager(tempDir, client, dlDb, partDb)
+            val job = HttpDownloadJob(item, manager, client)
+            try {
+                job.resume()
+                val finalStatus = withTimeout(10_000) {
+                    job.status.first { it is DownloadJobStatus.Finished || it is DownloadJobStatus.Canceled }
+                }
+                assertEquals(DownloadJobStatus.Finished, finalStatus)
+                assertEquals(
+                    listOf<Pair<Long?, Long?>>((totalSize - 1L) to null),
+                    client.connectRanges,
+                    "仅剩最后 1 字节续传时必须发开放区间 Range: bytes=114792- 并 1 次完成",
+                )
+                val outFile = File(tempDir, item.name)
+                assertTrue(outFile.exists())
+                assertEquals(totalSize.toLong(), outFile.length())
+                assertContentEquals(payload, outFile.readBytes())
+            } finally {
+                job.close()
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun exclusiveEndServerMiddlePartAutoSwitchesToOpenEndedRange(): Unit = runBlocking {
+        val tempDir = Files.createTempDirectory("kmdm_exclusive_end_middle_").toFile()
+        try {
+            val totalSize = 8_192
+            val payload = ByteArray(totalSize) { ((it * 29 + 17) and 0xFF).toByte() }
+            // 在目标文件后半段 [4096..8191] 预置与服务端不同的哨兵数据，验证补读绝不越界覆盖后续分片
+            val existingSecondHalf = ByteArray(4_096) { ((it * 19 + 0xA5) and 0xFF).toByte() }
+            val link = "https://cet-bm.example.edu/DownTestTicket?middle=1"
+            val client = createExclusiveEndServerClient(link, payload)
+
+            val outFile = File(tempDir, "middle_part.bin")
+            val dest = SimpleDownloadDestination(
+                file = outFile,
+                appendExtensionToIncompleteDownloads = true,
+                downloadId = 43L,
+                emptyFileCreator = EmptyFileCreator(
+                    diskStat = object : IDiskStat {
+                        override fun getRemainingSpace(path: File): Long = Long.MAX_VALUE
+                    },
+                    useSparseFile = { false },
+                ),
+            )
+            dest.outputSize = totalSize.toLong()
+            dest.prepareFile {}
+            val initialDiskBytes = ByteArray(totalSize)
+            System.arraycopy(existingSecondHalf, 0, initialDiskBytes, 4_096, 4_096)
+            dest.incompleteFile.writeBytes(initialDiskBytes)
+
+            val middlePart = RangedPart(from = 0L, to = 4_095L, current = 0L)
+            val downloader = HttpPartDownloader(
+                credentials = HttpDownloadCredentials(link = link),
+                getDestWriter = { dest.getWriterFor(middlePart) },
+                part = middlePart,
+                client = client,
+                speedLimiters = emptyList(),
+                strictMode = true,
+                partSplitLock = Any(),
+                minPartProvider = { 1024L },
+                supportsRange = true,
+                totalFileLength = { totalSize.toLong() },
+            )
+            downloader.start()
+            val status = withTimeout(10_000) {
+                downloader.statusFlow.first { it is PartDownloadStatus.Completed }
+            }
+            assertEquals(PartDownloadStatus.Completed, status)
+            assertEquals(
+                listOf<Pair<Long?, Long?>>(0L to 4_095L, 4_095L to null),
+                client.connectRanges,
+                "中间分片首请求收到 0-4094/8192 后应自动切换开放区间 start=4095, end=null 补齐最后 1 字节",
+            )
+            assertTrue(middlePart.isCompleted)
+            assertEquals(4_096L, middlePart.current)
+
+            dest.onPartCancelled(middlePart)
+            dest.onAllPartsCompleted()
+            val finalBytes = outFile.readBytes()
+            assertEquals(totalSize, finalBytes.size)
+            assertContentEquals(payload.copyOfRange(0, 4_096), finalBytes.copyOfRange(0, 4_096))
+            assertContentEquals(
+                existingSecondHalf,
+                finalBytes.copyOfRange(4_096, 8_192),
+                "开放区间补读最后 1 字节时不得越界覆盖后续分片 [4096..8191] 已有数据",
+            )
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
