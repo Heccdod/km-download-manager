@@ -163,6 +163,7 @@ class HttpDownloadJob(
             // if download item is booted and parts is not empty it means that we resumed that file in some point
             // but we should check if all parts are already downloaded to finish the job before hitting the server unnecessarily!
             if (parts.isNotEmpty() && parts.all { it.isCompleted }) {
+                syncNonResumableFinalLengthIfNeeded()
                 onDownloadFinished()
                 return@launch
             }
@@ -213,6 +214,7 @@ class HttpDownloadJob(
         onProgressUpdate: (Int?) -> Unit,
     ) {
         withContext(Dispatchers.IO) {
+            destination.expectedFinalLength = null
             destination.outputSize = downloadItem.contentLength
                 .takeIf {
                     // reset size if we have a non-strict download (webpage etc.
@@ -563,6 +565,7 @@ class HttpDownloadJob(
             PartDownloadStatus.Completed -> {
                 destination.onPartCancelled(partDownloader.part)
                 if (getParts().all { it.isCompleted }) {
+                    syncNonResumableFinalLengthIfNeeded()
                     onDownloadFinished()
                 } else {
                     scope.launch {
@@ -624,6 +627,9 @@ class HttpDownloadJob(
                     partSplitLock = partSplitLock,
                     minPartProvider = { downloadManager.settings.minPartSize },
                     supportsRange = supportsConcurrent != false,
+                    onNonResumableContentLengthChanged = { updatedLength ->
+                        downloadItem.contentLength = updatedLength
+                    },
                 ).also { partDownloader: HttpPartDownloader ->
                     partDownloader.onTooManyErrors = {
                         onPartHaveToManyError(it)
@@ -661,11 +667,19 @@ class HttpDownloadJob(
 
         supportsConcurrent?.let { previouslyConcurrentWasSupported ->
             if (previouslyConcurrentWasSupported && !response.resumeSupport) {
-                // server at some point tell us it supports resuming, and we created more than 1 part!
-                // and now it says not resuming isn't supported!
-                // we must stop here!
-                // user must manually restart download or we should retry
-                throw ServerResumeSupportChangeException()
+                if (getDownloadedSize() == 0L) {
+                    // 尚未下载任何字节（如预填 206 后源站实测忽略 Range 回 200），清空空分片并无缝降级为单连接
+                    clearPartDownloaderList()
+                    setParts(emptyList())
+                    downloadItem.contentLength = IDownloadItem.LENGTH_UNKNOWN
+                    downloadItem.serverETag = null
+                } else {
+                    // server at some point tell us it supports resuming, and we created more than 1 part!
+                    // and now it says not resuming isn't supported!
+                    // we must stop here!
+                    // user must manually restart download or we should retry
+                    throw ServerResumeSupportChangeException()
+                }
             }
         }
 
@@ -746,12 +760,22 @@ class HttpDownloadJob(
         onDownloadCanceled(throwable)
     }
 
-    override fun onDownloadFinishedBeforeSave() {
-        if (downloadItem.contentLength == IDownloadItem.LENGTH_UNKNOWN) {
-            //in case of blind part, update download item length
-            if (parts.size == 1) {
-                downloadItem.contentLength = parts[0].howMuchProceed()
+    private fun syncNonResumableFinalLengthIfNeeded() {
+        val currentParts = getParts()
+        if (supportsConcurrent == false && currentParts.size == 1) {
+            val finalLength = currentParts[0].howMuchProceed()
+            destination.expectedFinalLength = finalLength
+            if (downloadItem.contentLength != finalLength) {
+                downloadItem.contentLength = finalLength
             }
+        }
+    }
+
+    override fun onDownloadFinishedBeforeSave() {
+        val currentParts = getParts()
+        if (currentParts.size == 1 && (downloadItem.contentLength == IDownloadItem.LENGTH_UNKNOWN || supportsConcurrent == false)) {
+            // 盲分片或不可续传单分片（如动态响应长度变化）在落盘前统一对齐最终真实字节数
+            downloadItem.contentLength = currentParts[0].howMuchProceed()
         }
     }
 

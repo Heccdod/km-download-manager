@@ -21,6 +21,12 @@ class PartSplitSupport(
     @Volatile
     var safeZone = part.current - 1
 
+    fun resetSafeZone() {
+        synchronized(partEndLock) {
+            safeZone = part.current - 1
+        }
+    }
+
     //pure
     fun remainingSafe(): Long {
         // +1 is because of end inclusive

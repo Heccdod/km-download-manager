@@ -538,6 +538,18 @@ internal class WindowsDwmToastWindowDriver(
                 originOffsetPhysicalY = 0,
             )
             val alphaByte = alphaToWin32Byte(alpha)
+            val shouldApplyAlphaFirst = alphaByte != lastAlphaByte && (alphaByte == 0 || alphaByte < lastAlphaByte)
+            if (shouldApplyAlphaFirst) {
+                runCatching {
+                    user32.SetLayeredWindowAttributes(
+                        targetHwnd,
+                        0,
+                        alphaByte.toByte(),
+                        ToastUser32.LWA_ALPHA,
+                    )
+                }
+                lastAlphaByte = alphaByte
+            }
 
             val sizeChanged = physW != lastPhysW || physH != lastPhysH
             if (sizeChanged) {

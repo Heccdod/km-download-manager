@@ -65,9 +65,32 @@ class SimpleDownloadDestination(
         removeFileHandle()
     }
 
+    @Volatile
+    var expectedFinalLength: Long? = null
+
+    private fun truncateFileIfNeeded() {
+        val targetLength = expectedFinalLength ?: return
+        if (targetLength < 0L) return
+        synchronized(this) {
+            val activeChannel = _fileChannel
+            if (activeChannel != null && activeChannel.isOpen) {
+                if (activeChannel.size() > targetLength) {
+                    activeChannel.truncate(targetLength)
+                }
+            } else if (fileToWrite.exists() && fileToWrite.length() > targetLength) {
+                FileChannel.open(fileToWrite.toPath(), StandardOpenOption.WRITE).use { ch ->
+                    if (ch.size() > targetLength) {
+                        ch.truncate(targetLength)
+                    }
+                }
+            }
+        }
+    }
+
     override fun onAllPartsCompleted(onProgressUpdate: (Int?) -> Unit) {
-        // 确保移动或完成前所有写缓冲已刷新且文件句柄已关闭（Windows 文件锁敏感）
+        // 确保移动或完成前所有写缓冲已刷新、非续传重写尾部已截断且文件句柄已关闭（Windows 文件锁敏感）
         flush()
+        truncateFileIfNeeded()
         removeFileHandle()
         if (appendExtensionToIncompleteDownloads) {
             // this function maybe called at some point that we may not even start download yet.
@@ -104,7 +127,10 @@ class SimpleDownloadDestination(
         }
         val outFile = fileToWrite
         val returned = returnIfAlreadyHaveWriter(part.getID())
-        returned?.let { return it }
+        returned?.let {
+            it.resetSeekPosIfNotPrepared(part.current)
+            return it
+        }
         val writer = DestWriter(
             id = part.getID(),
             file = outFile,

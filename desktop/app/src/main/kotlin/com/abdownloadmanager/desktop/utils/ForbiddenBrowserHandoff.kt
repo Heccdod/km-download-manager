@@ -139,7 +139,6 @@ object ForbiddenBrowserHandoff {
         val validDownloadPage = downloadPage?.trim()?.takeIf { it.toHttpUrlOrNull() != null }
         if (validDownloadPage != null) return validDownloadPage
 
-        return downloadUrl?.trim()?.takeIf { it.isNotEmpty() }
-            ?: downloadPage?.trim()?.takeIf { it.isNotEmpty() }
+        return null
     }
 }

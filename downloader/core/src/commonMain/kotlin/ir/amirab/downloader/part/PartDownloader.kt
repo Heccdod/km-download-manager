@@ -222,6 +222,9 @@ abstract class PartDownloader<
                     writerRef = writer
                     writer.use { w ->
                         finishedCleanly = copyDataSync(connectionStream, w)
+                        if (finishedCleanly) {
+                            onCopyFinishedCleanly(w)
+                        }
                     }
                 }
                 if (finishedCleanly) {
@@ -253,6 +256,8 @@ abstract class PartDownloader<
 //            e.printStackTrace()
 //        }
     }
+
+    protected open fun onCopyFinishedCleanly(writer: DestWriter) {}
 
     protected open fun onFinish() {
         onNewStatus(PartDownloadStatus.Completed)

@@ -41,6 +41,30 @@ class DestWriter(
     val lastFlushedOffset: Long
         @Synchronized get() = bufferStartOffset
 
+    @Synchronized
+    fun resetSeekPosIfNotPrepared(newSeekPos: Long) {
+        if (status == Status.NotPrepared) {
+            seekPos = newSeekPos
+            bufferStartOffset = newSeekPos
+        }
+    }
+
+    @Synchronized
+    fun truncateTo(length: Long) {
+        if (length < 0L) return
+        val channel = fileChannel
+        if (channel != null) {
+            if (channel.size() > length) {
+                channel.truncate(length)
+            }
+            return
+        }
+        val handle = writer
+        if (handle != null && handle.size() > length) {
+            handle.resize(length)
+        }
+    }
+
     @HeavyCall
     @Synchronized
     fun prepare() {

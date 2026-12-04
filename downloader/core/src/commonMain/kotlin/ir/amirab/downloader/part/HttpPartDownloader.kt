@@ -5,6 +5,7 @@ import ir.amirab.downloader.connection.Connection
 import ir.amirab.downloader.connection.response.HttpResponseInfo
 import ir.amirab.downloader.connection.response.expectSuccess
 import ir.amirab.downloader.destination.DestWriter
+import ir.amirab.downloader.downloaditem.IDownloadItem
 import ir.amirab.downloader.downloaditem.http.IHttpDownloadCredentials
 import ir.amirab.downloader.exception.FileChangedException
 import ir.amirab.downloader.exception.ServerPartIsNotTheSameAsWeExpectException
@@ -35,9 +36,10 @@ class HttpPartDownloader(
     val client: HttpDownloaderClient,
     val speedLimiters: List<SpeedLimiter>,
     val strictMode: Boolean,
-    partSplitLock: Any,
+    private val partSplitLock: Any,
     minPartProvider: MinPartSizeProvider,
     val supportsRange: Boolean = true,
+    val onNonResumableContentLengthChanged: ((Long) -> Unit)? = null,
 ) : PartDownloader<RangedPart>(
     part = part,
     getDestWriter = getDestWriter
@@ -68,6 +70,13 @@ class HttpPartDownloader(
         )
     }
 
+    override fun onCopyFinishedCleanly(writer: DestWriter) {
+        if (!supportsRange && part.from == 0L) {
+            writer.flushBuffer()
+            writer.truncateTo(part.current)
+        }
+    }
+
     override fun onFinish() {
         synchronized(partSplitSupport) {
             if (part.isBlind) {
@@ -96,14 +105,21 @@ class HttpPartDownloader(
     }
 
     override suspend fun connectAndVerify(): Connection<HttpResponseInfo> {
+        // 不可断点续传的单分片若在中途断连/EOF 后重试，无法发 Range 续传，必须归零从头重下
+        if (!supportsRange && part.from == 0L && part.current > 0L) {
+            synchronized(partSplitLock) {
+                part.current = part.from
+                partSplitSupport.resetSafeZone()
+            }
+        }
         //        thisLogger().info("going to copy data to destination")
         //we copy part because maybe part::to property will change during part split,
         //so we make backup of current part to validate http response
         val partCopy = part.copy()
-        val shouldOmitRange = !supportsRange && partCopy.current == 0L && partCopy.to == null
+        val shouldOmitRange = !supportsRange && partCopy.current == 0L
         val conn = establishConnection(
             from = if (shouldOmitRange) null else partCopy.current,
-            to = partCopy.to,
+            to = if (shouldOmitRange) null else partCopy.to,
         )
 //        thisLogger().info("connection established")
         if (stop || !currentCoroutineContext().isActive) {
@@ -136,6 +152,30 @@ class HttpPartDownloader(
             }
         }
         if (contentLength != partCopy.remainingLength) {
+            val isNonResumableFresh200 = !supportsRange &&
+                partCopy.from == 0L &&
+                partCopy.current == 0L &&
+                !conn.responseInfo.isWebPage &&
+                conn.responseInfo.statusCode == 200
+            if (isNonResumableFresh200 && contentLength != null && contentLength > 0L) {
+                // 动态生成文件（如准考证 PDF/ZIP）多次 200 响应字节数可能微差，对齐本次真实长度并仍严格校验提前 EOF
+                synchronized(partSplitLock) {
+                    part.to = contentLength - 1
+                    partSplitSupport.resetSafeZone()
+                }
+                onNonResumableContentLengthChanged?.invoke(contentLength)
+                return conn
+            }
+            if (isNonResumableFresh200 && contentLength == null) {
+                // 服务端本次改为 Transfer-Encoding: chunked，转为盲分片流式下完
+                synchronized(partSplitLock) {
+                    part.to = null
+                    partSplitSupport.resetSafeZone()
+                }
+                onNonResumableContentLengthChanged?.invoke(IDownloadItem.LENGTH_UNKNOWN)
+                return conn
+            }
+
             var throwServerPartIsNotTheSameAsWeExpectException: Boolean
             if (strictMode) {
                 throwServerPartIsNotTheSameAsWeExpectException = true

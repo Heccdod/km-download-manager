@@ -171,6 +171,51 @@ class ForbiddenBrowserHandoffTest {
                 downloadPage = "https://www.minecraftmaps.com/maps/1",
             ),
         )
+
+        // 安全拦截：严格拒绝非 http/https 伪协议（file://、ms-msdt:、javascript:、blob: 等）
+        val dangerousSchemes = listOf(
+            "file:///C:/Windows/win.ini",
+            "FILE://localhost/c$/Windows/System32/cmd.exe",
+            "ms-msdt:/id PCWDiagnostic /skip force",
+            "javascript:alert(1)",
+            "blob:https://www.minecraftmaps.com/uuid-1234",
+        )
+        dangerousSchemes.forEach { badUrl ->
+            assertNull(
+                ForbiddenBrowserHandoff.resolveBrowserHandoffUrl(
+                    downloadUrl = badUrl,
+                    downloadPage = null,
+                ),
+                "应严格拦截伪协议 downloadUrl: $badUrl",
+            )
+            assertNull(
+                ForbiddenBrowserHandoff.resolveBrowserHandoffUrl(
+                    downloadUrl = badUrl,
+                    downloadPage = "javascript:void(0)",
+                ),
+                "downloadUrl 与 downloadPage 均为伪协议时必须返回 null: $badUrl",
+            )
+            assertEquals(
+                "https://www.minecraftmaps.com/maps/1",
+                ForbiddenBrowserHandoff.resolveBrowserHandoffUrl(
+                    downloadUrl = badUrl,
+                    downloadPage = "https://www.minecraftmaps.com/maps/1",
+                ),
+                "downloadUrl 为伪协议时应安全回退至有效 https downloadPage: $badUrl",
+            )
+        }
+        assertNull(
+            ForbiddenBrowserHandoff.resolveBrowserHandoffUrl(
+                downloadUrl = null,
+                downloadPage = "file:///etc/passwd",
+            ),
+        )
+        assertNull(
+            ForbiddenBrowserHandoff.resolveBrowserHandoffUrl(
+                downloadUrl = "   ",
+                downloadPage = "ms-msdt:/id PCWDiagnostic",
+            ),
+        )
     }
 
     @Test

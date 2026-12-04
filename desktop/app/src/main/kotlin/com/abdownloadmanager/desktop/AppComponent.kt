@@ -67,6 +67,7 @@ import com.arkivanov.decompose.router.slot.*
 import ir.amirab.downloader.DownloadManagerEvents
 import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.destination.IncompleteFileUtil
+import ir.amirab.downloader.downloaditem.DownloadJobStatus
 import ir.amirab.downloader.downloaditem.DownloadStatus
 import ir.amirab.downloader.downloaditem.IDownloadItem
 import ir.amirab.downloader.downloaditem.contexts.RemovedBy
@@ -822,6 +823,8 @@ class AppComponent(
                 val itemState = downloadSystem.downloadMonitor.downloadListFlow.value
                     .firstOrNull { it.id == downloadId }
                 val isZeroByteFailed = itemState is ProcessingDownloadItemState &&
+                    itemState.status !is DownloadJobStatus.IsActive &&
+                    !itemState.isWaiting &&
                     itemState.progress <= 0L &&
                     !itemState.hasProgress
                 if (isZeroByteFailed) {

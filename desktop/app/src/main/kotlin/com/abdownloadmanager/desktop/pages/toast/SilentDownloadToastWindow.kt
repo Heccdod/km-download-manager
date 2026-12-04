@@ -382,8 +382,8 @@ private fun PooledSilentDownloadToastWindow(
             toastIdTracker.lastToastId = activeToast.toastId
             isExitingState.value = false
             val targetPlacement = latestPlacement
-            syncWindowSizeIfNeeded(targetPlacement)
             animator.prepareForToast(targetPlacement)
+            syncWindowSizeIfNeeded(targetPlacement)
             if (isWindows && window.isDisplayable) {
                 runCatching { window.repaint() }
             }
