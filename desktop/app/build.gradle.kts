@@ -96,24 +96,14 @@ aboutLibraries {
     }
 }
 
-fun isLinuxDisplayOrXvfbAvailable(): Boolean {
-    if (!System.getenv("DISPLAY").isNullOrBlank()) return true
-    val pathEnv = System.getenv("PATH").orEmpty()
-    return pathEnv.split(File.pathSeparatorChar)
-        .asSequence()
-        .filter { it.isNotBlank() }
-        .any { dir ->
-            val candidate = File(dir, "Xvfb")
-            candidate.isFile && candidate.canExecute()
-        }
-}
+fun hasLiveLinuxDisplay(): Boolean = !System.getenv("DISPLAY").isNullOrBlank()
 
-// Windows 默认开启 Java 25 AOTCache；Linux 仅在存在 DISPLAY 或 PATH 可找到 Xvfb 时默认开启
-// （防止无 Xvfb 的精简/ARM Linux CI Runner 在 generateReleaseAotCache 启动 Xvfb 时抛 IOException）；
+// Windows 默认开启 Java 25 AOTCache；Linux 仅在存在真实活跃 DISPLAY 时默认开启
+// （避免无头 Linux CI 如 ubuntu-latest 依赖 Xvfb :99 训练 AOT 时因 Skiko/AWT 退出阻塞触发 5 分钟超时）；
 // macOS 上游暂不支持；全程支持通过 -PenableAOT=false / -PenableAOT=true 显式覆写
 val isAOTEnabled = providers.gradleProperty("enableAOT")
     .map { it.equals("true", ignoreCase = true) }
-    .orElse(Platform.isWindows() || (Platform.isLinux() && isLinuxDisplayOrXvfbAvailable()))
+    .orElse(Platform.isWindows() || (Platform.isLinux() && hasLiveLinuxDisplay()))
     .get()
 
 configurations.named("runtimeClasspath") {
