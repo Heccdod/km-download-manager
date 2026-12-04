@@ -18,6 +18,8 @@ import com.abdownloadmanager.shared.util.DownloadSystem
 import com.abdownloadmanager.shared.util.perhostsettings.PerHostSettingsManager
 import com.abdownloadmanager.shared.util.perhostsettings.getSettingsForURL
 import ir.amirab.downloader.NewDownloadItemProps
+import ir.amirab.downloader.connection.HttpDownloaderClient
+import ir.amirab.downloader.connection.response.HttpResponseInfo
 import ir.amirab.downloader.downloaditem.EmptyContext
 import ir.amirab.downloader.downloaditem.hls.HLSDownloadCredentials
 import ir.amirab.downloader.downloaditem.hls.HLSDownloadItem
@@ -38,6 +40,7 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
     private val extensionSyncStorage by inject<ExtensionSyncStorage>()
     private val perHostSettingsManager by inject<PerHostSettingsManager>()
     private val siteSyncBridge by inject<SiteSyncBridge>()
+    private val httpDownloaderClient by inject<HttpDownloaderClient>()
 
     override suspend fun addDownloadByGui(
         request: AddDownloadsFromIntegration
@@ -49,7 +52,9 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
             (desktopSettings.showDownloadStartToast.value && !desktopSettings.showDownloadProgressDialog.value)
         appComponent.externalCredentialComingIntoApp(
             list.map {
-                convertToDownloadSystemCredentials(it)
+                val props = convertToDownloadSystemCredentials(it)
+                preseedProbeIfAvailable(it, props)
+                props
             },
             options = ImportOptions(
                 silentImport = when {
@@ -136,6 +141,7 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
 
     override suspend fun addDownload(task: NewDownloadTask): Long {
         val addDownloaderInUiProps = convertToDownloadSystemCredentials(task.downloadSource)
+        preseedProbeIfAvailable(task.downloadSource, addDownloaderInUiProps)
         val downloaderInUi = downloaderInUiRegistry.getDownloaderOf(
             addDownloaderInUiProps.credentials
         ) ?: error("Downloader for ${addDownloaderInUiProps.credentials::class.qualifiedName} not found")
@@ -181,7 +187,57 @@ class IntegrationHandlerImp : IntegrationHandler, KoinComponent {
         return id
     }
 
+    private fun preseedProbeIfAvailable(
+        source: IDownloadCredentialsFromIntegration,
+        converted: AddDownloadCredentialsInUiProps,
+    ) {
+        if (source !is HttpDownloadCredentialsFromIntegration) return
+        val httpCredentials = converted.credentials as? HttpDownloadCredentials ?: return
+        val preseedResponse = buildPreseedResponseInfo(source) ?: return
+        httpDownloaderClient.preseedProbeCache(httpCredentials, preseedResponse)
+    }
+
     companion object {
+        /**
+         * 当浏览器扩展已透传合法的 `contentLength > 0` 与明确的 `acceptRanges` 时，
+         * 构造供 `HttpDownloaderClient.preseedProbeCache` 使用的轻量化探针响应，
+         * 让 `HttpDownloadJob.fetchDownloadInfoAndValidate()` 0ms 命中直接开拉，消除二次外网 RTT。
+         * 若 `contentType` 指示为网页（`text/html`）则放弃预填，交由真实探针核验。
+         */
+        internal fun buildPreseedResponseInfo(
+            item: HttpDownloadCredentialsFromIntegration,
+        ): HttpResponseInfo? {
+            val contentLength = item.contentLength ?: return null
+            if (contentLength <= 0L) return null
+            val acceptRanges = item.acceptRanges ?: return null
+            val contentType = item.contentType?.trim()?.takeIf { it.isNotEmpty() }
+            if (contentType != null && contentType.contains("text/html", ignoreCase = true)) {
+                return null
+            }
+
+            val headers = linkedMapOf<String, String>()
+            headers["content-length"] = contentLength.toString()
+            if (acceptRanges) {
+                headers["accept-ranges"] = "bytes"
+                headers["content-range"] = "bytes 0-${contentLength - 1}/$contentLength"
+            } else {
+                headers["accept-ranges"] = "none"
+            }
+            item.etag?.trim()?.takeIf { it.isNotEmpty() }?.let { headers["etag"] = it }
+            item.lastModified?.trim()?.takeIf { it.isNotEmpty() }?.let { headers["last-modified"] = it }
+            if (contentType != null) {
+                headers["content-type"] = contentType
+            }
+
+            return HttpResponseInfo(
+                statusCode = if (acceptRanges) 206 else 200,
+                message = if (acceptRanges) "Partial Content" else "OK",
+                requestUrl = item.link,
+                requestHeaders = item.headers.orEmpty(),
+                responseHeaders = headers,
+            )
+        }
+
         private fun convertToDownloadSystemCredentials(it: IDownloadCredentialsFromIntegration): AddDownloadCredentialsInUiProps {
             val credentials = when (it) {
                 is HttpDownloadCredentialsFromIntegration -> {

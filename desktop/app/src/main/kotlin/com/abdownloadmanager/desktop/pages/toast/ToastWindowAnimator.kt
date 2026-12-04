@@ -164,6 +164,37 @@ internal class ToastMotionTimeline(
     val isAnimating: Boolean
         get() = phase == Phase.Entering || phase == Phase.Exiting || yAnimating
 
+    /**
+     * 槽位复用前重置时间线到新的目标几何与初始隐藏态（右侧偏移、透明度 0、无残留补位动画）。
+     */
+    fun resetForPlacement(placement: ToastWindowPlacement) {
+        phase = Phase.InitialHidden
+        targetX = placement.targetX.toFloat()
+        slideInOffset = placement.slideInOffset.toFloat()
+        slideOutOffset = placement.slideOutOffset.toFloat()
+        currentX = targetX + slideInOffset
+        currentAlpha = 0f
+        phaseStartNanos = 0L
+        exitStartX = targetX
+        exitStartAlpha = 1f
+
+        currentY = placement.targetY.toFloat()
+        startY = currentY
+        targetY = currentY
+        yStartNanos = 0L
+        yAnimating = false
+    }
+
+    /**
+     * 槽位进入空闲隐藏态时重置为静止零透明度。
+     */
+    fun resetToHiddenIdle() {
+        phase = Phase.InitialHidden
+        currentX = targetX + slideInOffset
+        currentAlpha = 0f
+        yAnimating = false
+    }
+
     fun startEntrance(nowNanos: Long) {
         if (phase != Phase.InitialHidden) return
         phase = Phase.Entering
@@ -301,6 +332,15 @@ internal class ToastMotionTimeline(
  */
 internal interface ToastWindowDriver {
     fun applyFrame(logicalX: Float, logicalY: Float, alpha: Float): Boolean
+    fun applyBounds(
+        logicalX: Float,
+        logicalY: Float,
+        logicalWidth: Int,
+        logicalHeight: Int,
+        alpha: Float,
+    ): Boolean = applyFrame(logicalX, logicalY, alpha)
+    fun showNoActivate(): Boolean = true
+    fun hideWindow(): Boolean = true
     fun dispose()
 }
 
@@ -313,6 +353,11 @@ private interface ToastUser32 : StdCallLibrary {
         cx: Int,
         cy: Int,
         uFlags: Int,
+    ): Boolean
+
+    fun ShowWindow(
+        hWnd: WinDef.HWND,
+        nCmdShow: Int,
     ): Boolean
 
     fun GetWindowLongW(
@@ -338,11 +383,15 @@ private interface ToastUser32 : StdCallLibrary {
         const val WS_EX_LAYERED = 0x00080000
         const val LWA_ALPHA = 0x00000002
 
+        const val SW_HIDE = 0
+        const val SW_SHOWNOACTIVATE = 4
+
         const val SWP_NOSIZE = 0x0001
         const val SWP_NOZORDER = 0x0004
         const val SWP_NOACTIVATE = 0x0010
         const val SWP_NOOWNERZORDER = 0x0200
         const val SWP_MOVE_ONLY_FLAGS = SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOOWNERZORDER
+        const val SWP_MOVE_AND_RESIZE_FLAGS = SWP_NOZORDER or SWP_NOACTIVATE or SWP_NOOWNERZORDER
 
         val instance: ToastUser32? by lazy {
             runCatching { Native.load("user32", ToastUser32::class.java) }.getOrNull()
@@ -353,7 +402,8 @@ private interface ToastUser32 : StdCallLibrary {
 /**
  * Windows 硬件 DWM 直通驱动：
  * 绕开 AWT setLocation/opacity -> Compose WindowState 重组反馈循环，
- * 直接通过 SetWindowPos + SetLayeredWindowAttributes 驱动 DWM 合成器实现 120fps 丝滑动画。
+ * 直接通过 SetWindowPos + SetLayeredWindowAttributes + ShowWindow(SW_HIDE/SW_SHOWNOACTIVATE)
+ * 驱动 DWM 合成器实现 120fps 丝滑动画与常驻槽位零闪现复用（保留 HWND 与 Skiko WGL 上下文不销毁）。
  * 缩放基准统一取自与 maximumWindowBounds 一致的主屏 defaultTransform（主屏物理原点恒为 0,0），
  * 杜绝卡片右移伸出主屏边界进入异构 DPI 副屏时的坐标突跳。
  */
@@ -366,6 +416,8 @@ internal class WindowsDwmToastWindowDriver(
 
     private var lastPhysX = Int.MIN_VALUE
     private var lastPhysY = Int.MIN_VALUE
+    private var lastPhysW = Int.MIN_VALUE
+    private var lastPhysH = Int.MIN_VALUE
     private var lastAlphaByte = -1
 
     private fun ensureHwnd(): WinDef.HWND? {
@@ -455,25 +507,145 @@ internal class WindowsDwmToastWindowDriver(
         }.getOrDefault(false)
     }
 
+    override fun applyBounds(
+        logicalX: Float,
+        logicalY: Float,
+        logicalWidth: Int,
+        logicalHeight: Int,
+        alpha: Float,
+    ): Boolean {
+        return runCatching {
+            if (!window.isDisplayable) return@runCatching false
+            val user32 = ToastUser32.instance ?: return@runCatching false
+            val targetHwnd = ensureHwnd() ?: return@runCatching false
+            ensureLayeredStyle(user32, targetHwnd)
+
+            val (scaleX, scaleY) = resolvePrimaryMonitorScale()
+            val (physX, physY) = logicalToPhysicalCoordinates(
+                logicalX = logicalX,
+                logicalY = logicalY,
+                scaleX = scaleX,
+                scaleY = scaleY,
+                originOffsetPhysicalX = 0,
+                originOffsetPhysicalY = 0,
+            )
+            val (physW, physH) = logicalToPhysicalCoordinates(
+                logicalX = logicalWidth.coerceAtLeast(1).toFloat(),
+                logicalY = logicalHeight.coerceAtLeast(1).toFloat(),
+                scaleX = scaleX,
+                scaleY = scaleY,
+                originOffsetPhysicalX = 0,
+                originOffsetPhysicalY = 0,
+            )
+            val alphaByte = alphaToWin32Byte(alpha)
+
+            val sizeChanged = physW != lastPhysW || physH != lastPhysH
+            if (sizeChanged) {
+                runCatching {
+                    user32.SetWindowPos(
+                        targetHwnd,
+                        null,
+                        physX,
+                        physY,
+                        physW,
+                        physH,
+                        ToastUser32.SWP_MOVE_AND_RESIZE_FLAGS,
+                    )
+                }
+                lastPhysX = physX
+                lastPhysY = physY
+                lastPhysW = physW
+                lastPhysH = physH
+            } else if (physX != lastPhysX || physY != lastPhysY) {
+                runCatching {
+                    user32.SetWindowPos(
+                        targetHwnd,
+                        null,
+                        physX,
+                        physY,
+                        0,
+                        0,
+                        ToastUser32.SWP_MOVE_ONLY_FLAGS,
+                    )
+                }
+                lastPhysX = physX
+                lastPhysY = physY
+            }
+            if (alphaByte != lastAlphaByte) {
+                runCatching {
+                    user32.SetLayeredWindowAttributes(
+                        targetHwnd,
+                        0,
+                        alphaByte.toByte(),
+                        ToastUser32.LWA_ALPHA,
+                    )
+                }
+                lastAlphaByte = alphaByte
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun showNoActivate(): Boolean {
+        return runCatching {
+            if (!window.isDisplayable) return@runCatching false
+            val user32 = ToastUser32.instance ?: return@runCatching false
+            val targetHwnd = ensureHwnd() ?: return@runCatching false
+            ensureLayeredStyle(user32, targetHwnd)
+            user32.ShowWindow(targetHwnd, ToastUser32.SW_SHOWNOACTIVATE)
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun hideWindow(): Boolean {
+        return runCatching {
+            if (!window.isDisplayable) return@runCatching false
+            val user32 = ToastUser32.instance ?: return@runCatching false
+            val targetHwnd = ensureHwnd() ?: return@runCatching false
+            ensureLayeredStyle(user32, targetHwnd)
+            runCatching {
+                user32.SetLayeredWindowAttributes(
+                    targetHwnd,
+                    0,
+                    0.toByte(),
+                    ToastUser32.LWA_ALPHA,
+                )
+            }
+            lastAlphaByte = 0
+            user32.ShowWindow(targetHwnd, ToastUser32.SW_HIDE)
+            true
+        }.getOrDefault(false)
+    }
+
     override fun dispose() {
         hwnd = null
     }
 }
 
 /**
- * macOS / Linux 跨平台降级驱动：复用同一套 120Hz 贝塞尔时间线，通过 EDT 更新 AWT 位置与透明度。
+ * macOS / Linux 跨平台降级驱动：复用同一套 120Hz 贝塞尔时间线，通过 EDT 更新 AWT 位置、尺寸与透明度。
  */
 internal class AwtFallbackToastWindowDriver(
     private val window: Window,
 ) : ToastWindowDriver {
     private var lastX = Int.MIN_VALUE
     private var lastY = Int.MIN_VALUE
+    private var lastW = Int.MIN_VALUE
+    private var lastH = Int.MIN_VALUE
     private var lastAlpha = -1f
 
     private fun isWindowUndecorated(): Boolean = when (window) {
         is Frame -> window.isUndecorated
         is Dialog -> window.isUndecorated
         else -> true
+    }
+
+    private fun runOnEdt(task: () -> Unit) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            task()
+        } else {
+            SwingUtilities.invokeLater(task)
+        }
     }
 
     override fun applyFrame(logicalX: Float, logicalY: Float, alpha: Float): Boolean {
@@ -489,7 +661,7 @@ internal class AwtFallbackToastWindowDriver(
             lastY = y
             lastAlpha = clampedAlpha
 
-            val applyTask = Runnable {
+            runOnEdt {
                 runCatching {
                     if (!window.isDisplayable) return@runCatching
                     if (needMove && (window.x != x || window.y != y)) {
@@ -500,22 +672,82 @@ internal class AwtFallbackToastWindowDriver(
                     }
                 }
             }
-            if (SwingUtilities.isEventDispatchThread()) {
-                applyTask.run()
-            } else {
-                SwingUtilities.invokeLater(applyTask)
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun applyBounds(
+        logicalX: Float,
+        logicalY: Float,
+        logicalWidth: Int,
+        logicalHeight: Int,
+        alpha: Float,
+    ): Boolean {
+        return runCatching {
+            if (!window.isDisplayable) return@runCatching false
+            val x = logicalX.roundToInt()
+            val y = logicalY.roundToInt()
+            val w = logicalWidth.coerceAtLeast(1)
+            val h = logicalHeight.coerceAtLeast(1)
+            val clampedAlpha = alpha.coerceIn(0f, 1f)
+            val needMove = x != lastX || y != lastY
+            val needResize = w != lastW || h != lastH
+            val needOpacity = abs(clampedAlpha - lastAlpha) > 0.002f
+            if (!needMove && !needResize && !needOpacity) return@runCatching true
+            lastX = x
+            lastY = y
+            lastW = w
+            lastH = h
+            lastAlpha = clampedAlpha
+
+            runOnEdt {
+                runCatching {
+                    if (!window.isDisplayable) return@runCatching
+                    if (needResize && (window.width != w || window.height != h)) {
+                        window.setSize(w, h)
+                    }
+                    if (needMove && (window.x != x || window.y != y)) {
+                        window.setLocation(x, y)
+                    }
+                    if (needOpacity && isWindowUndecorated()) {
+                        window.opacity = clampedAlpha
+                    }
+                }
             }
             true
         }.getOrDefault(false)
+    }
+
+    override fun showNoActivate(): Boolean {
+        runOnEdt {
+            runCatching {
+                if (!window.isVisible) {
+                    window.isVisible = true
+                }
+            }
+        }
+        return true
+    }
+
+    override fun hideWindow(): Boolean {
+        lastAlpha = 0f
+        runOnEdt {
+            runCatching {
+                if (window.isVisible) {
+                    window.isVisible = false
+                }
+            }
+        }
+        return true
     }
 
     override fun dispose() = Unit
 }
 
 /**
- * 单张提示窗的 120Hz 高精度动画驱动器：
+ * 单张提示窗槽位的 120Hz 高精度动画驱动器（支持常驻槽位反复进场/退场/隐藏复用）：
  * - 动画运行时按 ~8ms 周期基于 System.nanoTime() 推进并直推 DWM；
- * - 动画静止时自动挂起定时任务（0% CPU 占用），窗口销毁时立即取消防泄漏。
+ * - 动画静止或槽位空闲隐藏时立即挂起定时任务（0% CPU 占用），窗口销毁时彻底释放防泄漏。
  */
 internal class ToastWindowAnimator(
     initialPlacement: ToastWindowPlacement,
@@ -533,11 +765,68 @@ internal class ToastWindowAnimator(
     private var disposed = false
     private var entranceStarted = false
 
+    internal val isTickerActiveForTest: Boolean
+        get() = synchronized(lock) { tickFuture != null }
+
     fun applyHiddenInitialState(): Boolean {
         synchronized(lock) {
             if (disposed) return false
             val sample = timeline.sample(System.nanoTime())
             return runCatching { driver.applyFrame(sample.x, sample.y, sample.alpha) }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * 为即将显示在该槽位的新提示卡重置运动时间线并同步应用物理位姿/尺寸与 0 透明度。
+     */
+    fun prepareForToast(placement: ToastWindowPlacement): Boolean {
+        synchronized(lock) {
+            if (disposed) return false
+            stopTickerLocked()
+            exitCallback = null
+            entranceStarted = false
+            timeline.resetForPlacement(placement)
+            val sample = timeline.sample(System.nanoTime())
+            return runCatching {
+                driver.applyBounds(
+                    logicalX = sample.x,
+                    logicalY = sample.y,
+                    logicalWidth = placement.width,
+                    logicalHeight = placement.height,
+                    alpha = sample.alpha,
+                )
+            }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * 激活隐藏槽位（Win32 SW_SHOWNOACTIVATE）并立即启动 120Hz 进场滑入动画。
+     */
+    fun showAndStartEntrance() {
+        synchronized(lock) {
+            if (disposed) return
+            runCatching { driver.showNoActivate() }
+            if (entranceStarted) return
+            entranceStarted = true
+            val now = System.nanoTime()
+            timeline.startEntrance(now)
+            val initialSample = timeline.sample(now)
+            runCatching { driver.applyFrame(initialSample.x, initialSample.y, initialSample.alpha) }
+            ensureTickerRunningLocked()
+        }
+    }
+
+    /**
+     * 将槽位回收到空闲隐藏态：立即停止 120Hz 调度器（0% CPU）、置透明并隐藏原生窗口（保留 HWND/WGL 上下文）。
+     */
+    fun hideToIdle() {
+        synchronized(lock) {
+            if (disposed) return
+            stopTickerLocked()
+            exitCallback = null
+            entranceStarted = false
+            timeline.resetToHiddenIdle()
+            runCatching { driver.hideWindow() }
         }
     }
 
@@ -573,7 +862,15 @@ internal class ToastWindowAnimator(
             )
             if (!timeline.isAnimating) {
                 val sample = timeline.sample(System.nanoTime())
-                runCatching { driver.applyFrame(sample.x, sample.y, sample.alpha) }
+                runCatching {
+                    driver.applyBounds(
+                        logicalX = sample.x,
+                        logicalY = sample.y,
+                        logicalWidth = placement.width,
+                        logicalHeight = placement.height,
+                        alpha = sample.alpha,
+                    )
+                }
             }
         }
     }

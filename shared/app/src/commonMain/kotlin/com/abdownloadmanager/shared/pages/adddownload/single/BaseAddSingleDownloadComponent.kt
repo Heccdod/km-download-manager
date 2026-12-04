@@ -322,6 +322,7 @@ abstract class BaseAddSingleDownloadComponent(
     val lastError = downloadChecker.lastErrorReason
 
     private val blockAddWhenLoading = appSettings.blockAddWhenLoading
+    private val isSilentImport = importOptions.silentImport != null
 
     val canAddToDownloads = combineStateFlows(
         canAdd,
@@ -329,18 +330,19 @@ abstract class BaseAddSingleDownloadComponent(
         onDuplicateStrategy,
         isLinkLoading,
         blockAddWhenLoading,
-    ) { canAdd, isDuplicate, onDuplicateStrategy, isLinkLoading, blockAddWhenLoading ->
-        if (isLinkLoading && blockAddWhenLoading) {
-            // link is loading wait for it...
-            return@combineStateFlows false
-        }
-        if (canAdd) {
-            true
-        } else if (isDuplicate && onDuplicateStrategy != null) {
-            true
-        } else {
-            false
-        }
+        credentials,
+        name,
+    ) { canAdd, isDuplicate, onDuplicateStrategy, isLinkLoading, blockAddWhenLoading, currentCredentials, currentName ->
+        evaluateCanAddToDownloads(
+            canAdd = canAdd,
+            isDuplicate = isDuplicate,
+            onDuplicateStrategy = onDuplicateStrategy,
+            isLinkLoading = isLinkLoading,
+            blockAddWhenLoading = blockAddWhenLoading,
+            isSilentImport = isSilentImport,
+            hasValidLink = HttpUrlUtils.isValidUrl(currentCredentials.link),
+            hasValidFileName = FileNameValidator.isValidFileName(currentName),
+        )
     }
 
     val downloadItem = downloadInputsComponent.downloadItem
@@ -704,6 +706,31 @@ abstract class BaseAddSingleDownloadComponent(
 
         interface Platform : Effects
     }
+}
+
+/**
+ * 计算当前是否允许提交新建下载任务：
+ * - 静默导入且已具备合法直链与有效文件名时，无视用户历史配置中的 `blockAddWhenLoading`，
+ *   避免在建任务/启下载前同步阻塞等待外网探针；
+ * - 交互式手动添加弹窗仍完整遵守 `blockAddWhenLoading` 语义。
+ */
+fun evaluateCanAddToDownloads(
+    canAdd: Boolean,
+    isDuplicate: Boolean,
+    onDuplicateStrategy: OnDuplicateStrategy?,
+    isLinkLoading: Boolean,
+    blockAddWhenLoading: Boolean,
+    isSilentImport: Boolean,
+    hasValidLink: Boolean,
+    hasValidFileName: Boolean,
+): Boolean {
+    val shouldBlockWhileLoading = isLinkLoading &&
+        blockAddWhenLoading &&
+        !(isSilentImport && hasValidLink && hasValidFileName)
+    if (shouldBlockWhileLoading) {
+        return false
+    }
+    return canAdd || (isDuplicate && onDuplicateStrategy != null)
 }
 
 fun interface OnRequestAddSingleItem {

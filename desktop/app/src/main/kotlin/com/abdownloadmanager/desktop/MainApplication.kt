@@ -15,6 +15,7 @@ import com.abdownloadmanager.integration.Integration
 import com.abdownloadmanager.shared.util.DownloadSystem
 import com.abdownloadmanager.shared.util.appinfo.PreviousVersion
 import com.abdownloadmanager.shared.util.keepawake.KeepAwakeManager
+import ir.amirab.downloader.connection.proxy.SystemProxySelectorProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,13 +69,15 @@ class MainApplication : AutoCloseable,
                     runCatching { previousVersion.boot() }
                     runCatching { browserNativeMessaging.boot() }
                 }
-                // 首帧渲染完成后在后台 IO 线程预热 OkHttpClient / SSL 证书库，既避免首帧/EDT 竞争 cacerts SHA2 校验，又保证首次下载零冷启动抖动
+                // 首帧渲染完成后在后台 IO 线程预热 OkHttpClient / SSL 证书库与系统代理探测，
+                // 既避免首帧/EDT 竞争 cacerts SHA2 校验，又消除首次下载 176ms ProxySearch 冷检阻塞
                 applicationScope.launch(Dispatchers.IO) {
                     withTimeoutOrNull(8_000L) {
                         FirstFrameSignal.awaitDone()
                     }
                     delay(150L)
                     runCatching { get<OkHttpClient>() }
+                    runCatching { get<SystemProxySelectorProvider>().getSystemProxySelector() }
                 }
                 Ui.boot(appArguments)
                 // at this point the single instance is fully functional

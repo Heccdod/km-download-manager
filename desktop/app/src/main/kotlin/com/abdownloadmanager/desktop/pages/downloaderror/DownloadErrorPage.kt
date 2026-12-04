@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
@@ -19,6 +20,7 @@ import com.abdownloadmanager.desktop.AppComponent
 import com.abdownloadmanager.desktop.ui.template.DialogFooter
 import com.abdownloadmanager.desktop.ui.template.DialogMainContent
 import com.abdownloadmanager.desktop.ui.template.DialogUi
+import com.abdownloadmanager.desktop.utils.ForbiddenBrowserHandoff
 import com.abdownloadmanager.desktop.window.custom.CustomWindow
 import com.abdownloadmanager.desktop.window.custom.rememberWindowController
 import com.abdownloadmanager.resources.Res
@@ -42,20 +44,38 @@ import ir.amirab.util.desktop.screen.applyUiScale
 fun DownloadErrorDialog(
     appComponent: AppComponent
 ) {
-    appComponent.downloadErrorDialogSlot.rememberChild()?.let {
-        DownloadErrorDialog(it)
+    appComponent.downloadErrorDialogSlot.rememberChild()?.let { component ->
+        DownloadErrorDialog(
+            downloadErrorComponent = component,
+            onHandoffToBrowser = { disableAutoCapture ->
+                val item = component.downloadItem
+                appComponent.handoffForbiddenDownloadToBrowser(
+                    downloadId = item.id,
+                    downloadUrl = item.link,
+                    downloadPage = item.downloadPage,
+                    disableAutoCapture = disableAutoCapture,
+                )
+            },
+        )
     }
 }
 
 @Composable
 private fun DownloadErrorDialog(
-    downloadErrorComponent: DownloadErrorComponent
+    downloadErrorComponent: DownloadErrorComponent,
+    onHandoffToBrowser: (disableAutoCapture: Boolean) -> Unit,
 ) {
+    val isForbidden403 = ForbiddenBrowserHandoff.isHttp403Reason(downloadErrorComponent.reason)
+    val baseSize = if (isForbidden403) {
+        DpSize(460.dp, 360.dp)
+    } else {
+        DpSize(400.dp, 300.dp)
+    }
     CustomWindow(
         state = rememberWindowState(
             initialBoundsProvider = WindowBoundsProvider(
                 sizeProvider = WindowSizeProvider.Fixed(
-                    size = DpSize(400.dp, 300.dp)
+                    size = baseSize
                         .applyUiScale(LocalUiScale.current),
                 ),
                 positionProvider = WindowPositionProvider.CenteredOnScreen
@@ -68,10 +88,12 @@ private fun DownloadErrorDialog(
         ),
     ) {
         DownloadErrorDialog(
-            downloadErrorComponent.downloadItem.link,
-            downloadErrorComponent.reason,
+            link = downloadErrorComponent.downloadItem.link,
+            errorReason = downloadErrorComponent.reason,
+            isForbidden403 = isForbidden403,
             onClose = downloadErrorComponent.onClose,
-            onRequestCopyToClipboard = downloadErrorComponent::onRequestCopyToClipboard
+            onRequestCopyToClipboard = downloadErrorComponent::onRequestCopyToClipboard,
+            onHandoffToBrowser = onHandoffToBrowser,
         )
     }
 }
@@ -80,8 +102,10 @@ private fun DownloadErrorDialog(
 private fun DownloadErrorDialog(
     link: String,
     errorReason: DownloadErrorReason,
+    isForbidden403: Boolean,
     onClose: () -> Unit,
     onRequestCopyToClipboard: () -> Unit,
+    onHandoffToBrowser: (disableAutoCapture: Boolean) -> Unit,
 ) {
     DialogUi(
         mainContent = {
@@ -144,20 +168,47 @@ private fun DownloadErrorDialog(
         },
         footer = {
             DialogFooter {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
+                Column(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ActionButton(
-                        text = myStringResource(Res.string.copy),
-                        onClick = onRequestCopyToClipboard,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    ActionButton(
-                        text = myStringResource(Res.string.ok),
-                        onClick = onClose,
-                    )
+                    if (isForbidden403) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ActionButton(
+                                text = myStringResource(Res.string.forbidden_download_action_handoff_and_disable),
+                                backgroundColor = SolidColor(myColors.primary),
+                                borderColor = SolidColor(myColors.primary),
+                                contentColor = myColors.onPrimary,
+                                contentPadding = PaddingValues(vertical = 6.dp, horizontal = 14.dp),
+                                onClick = { onHandoffToBrowser(true) },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            ActionButton(
+                                text = myStringResource(Res.string.forbidden_download_action_handoff_only),
+                                contentPadding = PaddingValues(vertical = 6.dp, horizontal = 14.dp),
+                                onClick = { onHandoffToBrowser(false) },
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        ActionButton(
+                            text = myStringResource(Res.string.copy),
+                            onClick = onRequestCopyToClipboard,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        ActionButton(
+                            text = myStringResource(Res.string.ok),
+                            onClick = onClose,
+                        )
+                    }
                 }
             }
         }

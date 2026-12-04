@@ -20,6 +20,11 @@ data class HttpDownloadCredentialsFromIntegration(
     val headers: Map<String, String>? = null,
     override val downloadPage: String? = null,
     override val suggestedName: String? = null,
+    val contentLength: Long? = null,
+    val acceptRanges: Boolean? = null,
+    val etag: String? = null,
+    val lastModified: String? = null,
+    val contentType: String? = null,
 ) : IDownloadCredentialsFromIntegration
 
 @SerialName("hls")

@@ -23,6 +23,8 @@ import com.abdownloadmanager.desktop.storage.PageStatesStorage
 import com.abdownloadmanager.desktop.ui.widget.MessageDialogModel
 import com.abdownloadmanager.desktop.utils.AppInfo
 import com.abdownloadmanager.desktop.utils.DetachedLauncher
+import com.abdownloadmanager.desktop.utils.ForbiddenBrowserHandoff
+import com.abdownloadmanager.desktop.utils.ForbiddenToastAction
 import com.abdownloadmanager.desktop.utils.IntegrationPortBroadcaster
 import com.abdownloadmanager.desktop.utils.singleInstance.SingleInstanceManager
 import com.abdownloadmanager.integration.Integration
@@ -67,15 +69,19 @@ import ir.amirab.downloader.NewDownloadItemProps
 import ir.amirab.downloader.destination.IncompleteFileUtil
 import ir.amirab.downloader.downloaditem.DownloadStatus
 import ir.amirab.downloader.downloaditem.IDownloadItem
+import ir.amirab.downloader.downloaditem.contexts.RemovedBy
 import ir.amirab.downloader.downloaditem.contexts.ResumedBy
 import ir.amirab.downloader.downloaditem.contexts.ResumingInfo
 import ir.amirab.downloader.downloaditem.contexts.User
+import ir.amirab.downloader.monitor.ProcessingDownloadItemState
 import ir.amirab.downloader.monitor.isDownloadActiveFlow
 import ir.amirab.downloader.queue.DefaultQueueInfo
 import ir.amirab.downloader.queue.QueueManager
+import ir.amirab.util.URLOpener
 import ir.amirab.util.compose.IIconResolver
 import ir.amirab.util.compose.StringSource
 import ir.amirab.util.compose.asStringSource
+import ir.amirab.util.compose.asStringSourceWithARgs
 import ir.amirab.util.compose.resources.MyStringResource
 import java.util.concurrent.ConcurrentHashMap
 import ir.amirab.util.coroutines.launchWithDeferred
@@ -578,6 +584,7 @@ class AppComponent(
             .filterIsInstance<DownloadManagerEvents.OnJobRemoved>()
             .onEach {
                 closeDownloadDialog(listOf(it.downloadItem.id))
+                dismissForbiddenDownloadToast(it.downloadItem.id)
             }.launchIn(scope)
     }
 
@@ -709,6 +716,156 @@ class AppComponent(
         handler?.invoke(action)
     }
 
+    fun showForbiddenDownloadToast(downloadItem: IDownloadItem) {
+        beep(NotificationType.Error)
+        val siteHost = ForbiddenBrowserHandoff.extractTargetSiteHost(
+            downloadPage = downloadItem.downloadPage,
+            downloadUrl = downloadItem.link,
+        )
+        val toast = SilentDownloadToastItem(
+            downloadId = downloadItem.id,
+            fileName = downloadItem.name,
+            downloadUrl = downloadItem.link,
+            downloadPage = downloadItem.downloadPage,
+            siteHost = siteHost,
+            kind = DownloadToastKind.ForbiddenPrompt,
+        )
+        enqueueSilentDownloadToast(toast)
+    }
+
+    fun dismissForbiddenDownloadToast(downloadId: Long) {
+        if (downloadId < 0L) return
+        _silentDownloadToasts.update { current ->
+            current.filterNot {
+                it.kind == DownloadToastKind.ForbiddenPrompt && it.downloadId == downloadId
+            }
+        }
+    }
+
+    fun onForbiddenToastAction(
+        toast: SilentDownloadToastItem,
+        action: ForbiddenToastAction,
+    ) {
+        when (action) {
+            ForbiddenToastAction.HandoffAndDisableAutoCapture -> {
+                handoffForbiddenDownloadToBrowser(
+                    downloadId = toast.downloadId,
+                    downloadUrl = toast.downloadUrl,
+                    downloadPage = toast.downloadPage,
+                    disableAutoCapture = true,
+                    siteHostOverride = toast.siteHost,
+                    toastIdToDismiss = toast.toastId,
+                )
+            }
+
+            ForbiddenToastAction.HandoffOnly -> {
+                handoffForbiddenDownloadToBrowser(
+                    downloadId = toast.downloadId,
+                    downloadUrl = toast.downloadUrl,
+                    downloadPage = toast.downloadPage,
+                    disableAutoCapture = false,
+                    siteHostOverride = toast.siteHost,
+                    toastIdToDismiss = toast.toastId,
+                )
+            }
+
+            ForbiddenToastAction.Ignore -> {
+                dismissSilentDownloadToast(toast.toastId)
+            }
+        }
+    }
+
+    /**
+     * 403 被拒任务统一交回默认浏览器下载入口（右下角常驻提示卡与 DownloadErrorDialog 共用）：
+     * 1. 若勾选免捕获，则优先对来源页 `downloadPage` 主机（无则回退 `downloadUrl` 主机）局部写入 `autoCapture = false`，
+     *    完整保留该站点已有凭据/并发/自定义头，并经 `SiteSyncBridge` 自动同步至扩展；
+     * 2. 若任务已下载字节为 0（空失败任务），自动从下载列表移除清理，避免垃圾条目残留；
+     * 3. 优先在系统默认浏览器打开 `downloadUrl`（用户已通过 Cloudflare 等验证的浏览器可直接触发下载，为空时回退 `downloadPage`）；
+     * 4. 发送简短反馈通知。
+     */
+    fun handoffForbiddenDownloadToBrowser(
+        downloadId: Long,
+        downloadUrl: String,
+        downloadPage: String?,
+        disableAutoCapture: Boolean,
+        siteHostOverride: String? = null,
+        toastIdToDismiss: String? = null,
+    ) {
+        if (toastIdToDismiss != null) {
+            dismissSilentDownloadToast(toastIdToDismiss)
+        }
+        if (downloadId >= 0L) {
+            dismissForbiddenDownloadToast(downloadId)
+        }
+        val openedErrorItem = downloadErrorDialogSlot.value.child?.instance?.downloadItem
+        if (
+            openedErrorItem != null &&
+            ((downloadId >= 0L && openedErrorItem.id == downloadId) || openedErrorItem.link == downloadUrl)
+        ) {
+            closeDownloadErrorDialog()
+        }
+
+        val siteHost = siteHostOverride?.takeIf { it.isNotBlank() }
+            ?: ForbiddenBrowserHandoff.extractTargetSiteHost(
+                downloadPage = downloadPage,
+                downloadUrl = downloadUrl,
+            )
+
+        val updatedSiteRule = if (disableAutoCapture && !siteHost.isNullOrBlank()) {
+            perHostSettingsManager.disableAutoCaptureForHost(siteHost)
+        } else {
+            null
+        }
+
+        if (downloadId >= 0L) {
+            scope.launch {
+                val itemState = downloadSystem.downloadMonitor.downloadListFlow.value
+                    .firstOrNull { it.id == downloadId }
+                val isZeroByteFailed = itemState is ProcessingDownloadItemState &&
+                    itemState.progress <= 0L &&
+                    !itemState.hasProgress
+                if (isZeroByteFailed) {
+                    runCatching {
+                        downloadSystem.removeDownload(
+                            id = downloadId,
+                            alsoRemoveFile = false,
+                            context = RemovedBy(User),
+                        )
+                    }
+                }
+            }
+        }
+
+        val targetBrowserUrl = ForbiddenBrowserHandoff.resolveBrowserHandoffUrl(
+            downloadUrl = downloadUrl,
+            downloadPage = downloadPage,
+        )
+        if (!targetBrowserUrl.isNullOrBlank()) {
+            URLOpener.openUrl(targetBrowserUrl)
+        }
+
+        if (disableAutoCapture && updatedSiteRule != null) {
+            val displayHost = siteHost ?: updatedSiteRule.host
+            sendNotification(
+                tag = "forbidden-handoff-$displayHost",
+                title = Res.string.forbidden_download_handoff_disabled_title.asStringSource(),
+                description = Res.string.forbidden_download_handoff_disabled_description.asStringSourceWithARgs(
+                    Res.string.forbidden_download_handoff_disabled_description_createArgs(
+                        host = displayHost,
+                    )
+                ),
+                type = NotificationType.Info,
+            )
+        } else {
+            sendNotification(
+                tag = "forbidden-handoff-$downloadId",
+                title = Res.string.forbidden_download_handoff_only_title.asStringSource(),
+                description = Res.string.forbidden_download_handoff_only_description.asStringSource(),
+                type = NotificationType.Info,
+            )
+        }
+    }
+
     fun dismissSilentDownloadToast(toastId: String) {
         activeDuplicateToastHandlers.remove(toastId)
         _silentDownloadToasts.update { current ->
@@ -717,7 +874,7 @@ class AppComponent(
     }
 
     fun onClickSilentDownloadToast(toast: SilentDownloadToastItem) {
-        if (toast.kind == DownloadToastKind.DuplicatePrompt) return
+        if (toast.isPersistent) return
         dismissSilentDownloadToast(toast.toastId)
         openDownloadDialog(toast.downloadId)
         ir.amirab.util.desktop.PlatformAppActivator.active()
@@ -774,6 +931,15 @@ class AppComponent(
             val reason = downloadSystem.errorMapperRegistry
                 .getReason(it.e) ?: return
 
+            // HTTP 403 被站点拒绝且尚未完成：优先在右下角弹出常驻交回浏览器卡片，替代冰冷错误弹窗；
+            // 同时 FailedDownloads 已记录 403 错误详情，用户日后在列表中手动点开 DownloadErrorDialog 仍有一键交回按钮。
+            val isForbidden403 = it.downloadItem.status != DownloadStatus.Completed &&
+                (ForbiddenBrowserHandoff.isHttp403Error(it.e) || ForbiddenBrowserHandoff.isHttp403Reason(reason))
+            if (isForbidden403) {
+                showForbiddenDownloadToast(it.downloadItem)
+                return
+            }
+
             showDownloadErrorToUser(
                 it.downloadItem,
                 reason,
@@ -781,6 +947,7 @@ class AppComponent(
             )
         }
         if (it is DownloadManagerEvents.OnJobCompleted) {
+            dismissForbiddenDownloadToast(it.downloadItem.id)
             sendNotification(
                 tag = "downloadId=${it.downloadItem.id}",
                 title = it.downloadItem.name.asStringSource(),
@@ -801,6 +968,7 @@ class AppComponent(
             }
         }
         if (it is DownloadManagerEvents.OnJobStarting) {
+            dismissForbiddenDownloadToast(it.downloadItem.id)
             val isFirstAttempt = it.context[ResumingInfo]?.isFirstAttempt ?: true
             val suppressed = suppressAutoProgressDialogIds.remove(it.downloadItem.id)
             if (isFirstAttempt && !suppressed && appSettings.showDownloadProgressDialog.value) {
@@ -1621,6 +1789,7 @@ enum class DownloadToastKind {
     Started,
     Completed,
     DuplicatePrompt,
+    ForbiddenPrompt,
 }
 
 data class SilentDownloadToastItem(
@@ -1628,12 +1797,14 @@ data class SilentDownloadToastItem(
     val downloadId: Long,
     val fileName: String,
     val downloadUrl: String,
+    val downloadPage: String? = null,
+    val siteHost: String? = null,
     val saveFolder: String? = null,
     val kind: DownloadToastKind = DownloadToastKind.Started,
     val createdAtMs: Long = System.currentTimeMillis(),
     val duplicateDialogId: String? = null,
 ) {
     val isPersistent: Boolean
-        get() = kind == DownloadToastKind.DuplicatePrompt
+        get() = kind == DownloadToastKind.DuplicatePrompt || kind == DownloadToastKind.ForbiddenPrompt
 }
 

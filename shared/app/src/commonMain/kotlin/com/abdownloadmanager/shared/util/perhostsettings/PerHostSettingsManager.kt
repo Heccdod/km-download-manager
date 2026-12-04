@@ -137,6 +137,45 @@ class PerHostSettingsManager(
         }
     }
 
+    /**
+     * 将指定站点主机的自动捕获设为关闭（`autoCapture = false`）：
+     * - 若已存在同主机精确规则（忽略大小写、协议前缀与端口，兼容 IPv6 规范化），仅局部更新 `autoCapture = false`，
+     *   完整保留既有规则中的凭据、并发数、线程数、限速、User-Agent、自定义 Header 与悬浮栏开关；
+     * - 若不存在精确主机规则，则新建一条仅含 `host` 与 `autoCapture = false` 的规则，不篡改通配符或路径规则。
+     * 该更新通过 `perHostSettingsFlow` 自动触发桌面端 `SiteSyncBridge` 同步至 `ExtensionSyncStorage`。
+     */
+    fun disableAutoCaptureForHost(host: String): PerHostSettingsItem? {
+        val rawHostPart = normalizePattern(host).trimEnd('/').substringBefore('/')
+        val normalizedHost = normalizeHost(rawHostPart)
+        if (normalizedHost.isEmpty()) return null
+
+        var updatedItem: PerHostSettingsItem? = null
+        storage.perHostSettingsFlow.update { current ->
+            val matchIndex = current.indexOfFirst { existing ->
+                val existingPattern = normalizePattern(existing.host).trimEnd('/')
+                if (existingPattern.contains('/') || existingPattern.contains('*')) {
+                    false
+                } else {
+                    normalizeHost(existingPattern) == normalizedHost
+                }
+            }
+            if (matchIndex >= 0) {
+                val existing = current[matchIndex]
+                val next = existing.copy(autoCapture = false)
+                updatedItem = next
+                current.toMutableList().apply { set(matchIndex, next) }
+            } else {
+                val created = PerHostSettingsItem(
+                    host = normalizedHost,
+                    autoCapture = false,
+                )
+                updatedItem = created
+                current + created
+            }
+        }
+        return updatedItem
+    }
+
     companion object {
         fun normalizePattern(raw: String): String {
             return raw.trim()

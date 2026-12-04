@@ -15,13 +15,15 @@ interface DownloadErrorMapper {
             description: String,
             suggestion: String,
             throwable: Throwable,
+            httpStatusCode: Int? = null,
         ): DownloadErrorReason {
             return DownloadErrorReason(
                 title = title,
                 description = description,
                 suggestion = suggestion,
                 throwableName = throwable::class.qualifiedName ?: "<Unknown Throwable Class>",
-                throwable.localizedMessage
+                throwableMessage = throwable.localizedMessage,
+                httpStatusCode = httpStatusCode,
             )
         }
     }

@@ -11,4 +11,5 @@ data class DownloadErrorReason(
     val suggestion: String,
     val throwableName: String,
     val throwableMessage: String?,
+    val httpStatusCode: Int? = null,
 )

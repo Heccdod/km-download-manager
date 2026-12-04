@@ -1,5 +1,6 @@
 package com.abdownloadmanager.desktop.pages.toast
 
+import com.abdownloadmanager.desktop.DownloadToastKind
 import com.abdownloadmanager.desktop.SilentDownloadToastItem
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.WinDef
@@ -23,6 +24,8 @@ internal object SilentDownloadToastDefaults {
     const val CARD_WIDTH_DP = 348
     const val CARD_HEIGHT_DP = 106
     const val DUPLICATE_CARD_HEIGHT_DP = 138
+    const val FORBIDDEN_CARD_HEIGHT_DP = 156
+    const val MAX_TOAST_SLOTS = 4
     const val STACK_SPACING_DP = 10
     const val SCREEN_MARGIN_DP = 14
     const val SLIDE_IN_OFFSET_DP = 120
@@ -76,10 +79,80 @@ internal data class ToastQueueEnqueueResult(
     val evicted: List<SilentDownloadToastItem>,
 )
 
+internal data class ToastWindowSlot(
+    val slotIndex: Int,
+    val assignedToast: SilentDownloadToastItem? = null,
+) {
+    val isIdle: Boolean get() = assignedToast == null
+}
+
+internal data class ToastSlotPoolState(
+    val slots: List<ToastWindowSlot> = emptyList(),
+)
+
+/**
+ * 协调常驻隐藏态 `ToastWindow` 槽位池（最多 [maxSlots] 个槽位常驻复用）：
+ * - 冷启动首帧未完成且无活跃提示时保持 0 槽位，绝不拖慢冷启动；
+ * - 首帧完成后（[warmedUp] = true）至少静默预热 1 个隐藏槽位，并发增加时按需扩展至最多 [maxSlots] 个；
+ * - 已被某张活跃卡片占用的槽位保持原地绑定，绝不中途换窗导致闪烁或跳帧；
+ * - 退场后的槽位立即释放为空闲（`assignedToast = null`）并保持原生 HWND / WGL 上下文常驻，供下一张卡片零开销复用。
+ */
+internal fun reconcileToastSlotPool(
+    current: ToastSlotPoolState,
+    activeToasts: List<SilentDownloadToastItem>,
+    warmedUp: Boolean,
+    maxSlots: Int = SilentDownloadToastDefaults.MAX_TOAST_SLOTS,
+): ToastSlotPoolState {
+    val safeMax = maxSlots.coerceAtLeast(1)
+    val boundedActive = activeToasts.take(safeMax)
+    val activeById = boundedActive.associateBy { it.toastId }
+
+    val targetSlotCount = maxOf(
+        current.slots.size,
+        boundedActive.size,
+        if (warmedUp) 1 else 0,
+    ).coerceAtMost(safeMax)
+
+    if (targetSlotCount == 0) {
+        return ToastSlotPoolState(emptyList())
+    }
+
+    val nextSlots = MutableList(targetSlotCount) { idx ->
+        val existingToast = current.slots.getOrNull(idx)?.assignedToast
+        val retainedToast = existingToast?.let { activeById[it.toastId] }
+        ToastWindowSlot(
+            slotIndex = idx,
+            assignedToast = retainedToast,
+        )
+    }
+
+    val alreadyAssignedIds = nextSlots.mapNotNull { it.assignedToast?.toastId }.toHashSet()
+    for (toast in boundedActive) {
+        if (toast.toastId in alreadyAssignedIds) continue
+        val freeIdx = nextSlots.indexOfFirst { it.isIdle }
+        if (freeIdx < 0) break
+        nextSlots[freeIdx] = nextSlots[freeIdx].copy(assignedToast = toast)
+        alreadyAssignedIds.add(toast.toastId)
+    }
+
+    return ToastSlotPoolState(nextSlots)
+}
+
+/**
+ * 根据提示卡类型返回对应的逻辑高度（dp）。
+ */
+internal fun cardHeightDpFor(kind: DownloadToastKind): Int = when (kind) {
+    DownloadToastKind.DuplicatePrompt -> SilentDownloadToastDefaults.DUPLICATE_CARD_HEIGHT_DP
+    DownloadToastKind.ForbiddenPrompt -> SilentDownloadToastDefaults.FORBIDDEN_CARD_HEIGHT_DP
+    DownloadToastKind.Started,
+    DownloadToastKind.Completed -> SilentDownloadToastDefaults.CARD_HEIGHT_DP
+}
+
 /**
  * 向自绘回退通知队列追加卡片并控制最大容量（默认 4 张）：
- * 优先淘汰最旧的非定时常驻普通通知（!isPersistent），保护常驻重名选择卡片不被挤掉；
- * 仅当常驻卡片自身数量超出上限时，才淘汰最旧的常驻卡并在 evicted 中返回以便调用方清理并触发 Skip。
+ * 优先淘汰最旧的非定时常驻普通通知（!isPersistent），保护常驻重名选择与 403 交回浏览器卡片不被挤掉；
+ * 同 `duplicateDialogId` 的重名卡与同 `downloadId` 的 403 卡均按原地去重替换，防止重复刷屏；
+ * 仅当常驻卡片自身数量超出上限时，才淘汰最旧的常驻卡并在 evicted 中返回以便调用方做对应收尾。
  */
 internal fun enqueueToastWithCapacity(
     current: List<SilentDownloadToastItem>,
@@ -87,10 +160,18 @@ internal fun enqueueToastWithCapacity(
     maxSize: Int = 4,
 ): ToastQueueEnqueueResult {
     val safeMax = maxSize.coerceAtLeast(1)
-    val base = if (incoming.duplicateDialogId != null) {
-        current.filterNot { it.duplicateDialogId == incoming.duplicateDialogId }
-    } else {
-        current
+    val base = when {
+        incoming.duplicateDialogId != null -> {
+            current.filterNot { it.duplicateDialogId == incoming.duplicateDialogId }
+        }
+
+        incoming.kind == DownloadToastKind.ForbiddenPrompt && incoming.downloadId >= 0L -> {
+            current.filterNot {
+                it.kind == DownloadToastKind.ForbiddenPrompt && it.downloadId == incoming.downloadId
+            }
+        }
+
+        else -> current
     }
     val combined = (base + incoming).toMutableList()
     val evicted = mutableListOf<SilentDownloadToastItem>()
@@ -260,14 +341,19 @@ internal fun resolveWindowsCornerStrategy(
     return WindowsCornerApplyResult.FallbackShape
 }
 
+internal class WindowsToastCornerDecorationHandle(
+    val refresh: () -> Unit,
+    val dispose: () -> Unit,
+)
+
 /**
  * 为 Windows 无边框提示窗应用原生圆角（Win11 DWM 优先，Win10 自动回退 RoundRectangle2D）。
- * 返回清理回调，供 Compose DisposableEffect.onDispose 释放监听器。
+ * 返回句柄支持复用槽位尺寸变化时显式刷新回退圆角及释放监听器。
  */
 internal fun installWindowsToastCornerDecoration(
     window: Window,
     cornerRadiusLogicalPx: Double = SilentDownloadToastDefaults.WIN11_CORNER_RADIUS_DP.toDouble(),
-): () -> Unit {
+): WindowsToastCornerDecorationHandle {
     val arcDiameter = cornerRadiusLogicalPx * 2.0
     var fallbackActive = false
     var dwmApplied = false
@@ -336,6 +422,14 @@ internal fun installWindowsToastCornerDecoration(
         }
     }
 
+    fun refreshDecoration() {
+        if (!dwmApplied && !fallbackActive) {
+            applyDecorationIfNeeded()
+        } else if (fallbackActive) {
+            applyFallbackShape()
+        }
+    }
+
     val componentListener = object : ComponentAdapter() {
         override fun componentShown(e: ComponentEvent?) {
             applyDecorationIfNeeded()
@@ -345,11 +439,7 @@ internal fun installWindowsToastCornerDecoration(
         }
 
         override fun componentResized(e: ComponentEvent?) {
-            if (!dwmApplied && !fallbackActive) {
-                applyDecorationIfNeeded()
-            } else if (fallbackActive) {
-                applyFallbackShape()
-            }
+            refreshDecoration()
         }
     }
 
@@ -367,8 +457,11 @@ internal fun installWindowsToastCornerDecoration(
     // 如果窗口已具备原生句柄，立即生效，避免首帧闪过方角
     applyDecorationIfNeeded()
 
-    return {
-        window.removeComponentListener(componentListener)
-        window.removeWindowListener(windowListener)
-    }
+    return WindowsToastCornerDecorationHandle(
+        refresh = { refreshDecoration() },
+        dispose = {
+            window.removeComponentListener(componentListener)
+            window.removeWindowListener(windowListener)
+        },
+    )
 }

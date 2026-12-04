@@ -99,6 +99,7 @@ object HttpStatusDownloadErrorMapper : DownloadErrorMapper {
             description = reason.description,
             suggestion = reason.suggestion,
             throwable = throwable,
+            httpStatusCode = code,
         )
     }
 }
