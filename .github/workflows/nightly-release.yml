@@ -1,0 +1,172 @@
+name: Nightly Rolling Release
+
+on:
+  push:
+    branches:
+      - "master"
+    paths-ignore:
+      - "README.md"
+      - "**/*.md"
+      - "assets/screenshots/**"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  create-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ "ubuntu-latest", "ubuntu-24.04-arm", "windows-2022", "windows-11-arm", "macos-15-intel", "macos-15" ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JBR
+        uses: actions/setup-java@v4
+        with:
+          distribution: "jetbrains"
+          java-package: "jdk"
+          java-version: "25"
+          check-latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ matrix.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ matrix.os }}-gradle-
+          enableCrossOsArchive: true
+
+      - name: Skip Android build (build android only on Ubuntu)
+        if: matrix.os != 'ubuntu-latest'
+        shell: "bash"
+        run: |
+          echo "SKIP_ANDROID_BUILD=true" >> $GITHUB_ENV
+
+      - name: Configure Android Secrets or Skip Android Build
+        if: matrix.os == 'ubuntu-latest'
+        shell: "bash"
+        env:
+          ABDM_KEYSTORE_FILE: ${{ secrets.ABDM_KEYSTORE_FILE }}
+          ABDM_KEYSTORE_FILE_PASSWORD: ${{ secrets.ABDM_KEYSTORE_FILE_PASSWORD }}
+          ABDM_KEYSTORE_KEY_ALIAS: ${{ secrets.ABDM_KEYSTORE_KEY_ALIAS }}
+          ABDM_KEYSTORE_KEY_PASSWORD: ${{ secrets.ABDM_KEYSTORE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ABDM_KEYSTORE_FILE" ]; then
+            echo "SKIP_ANDROID_BUILD=true" >> $GITHUB_ENV
+          else
+            echo "ABDM_KEYSTORE_FILE=$ABDM_KEYSTORE_FILE" >> $GITHUB_ENV
+            echo "ABDM_KEYSTORE_FILE_PASSWORD=$ABDM_KEYSTORE_FILE_PASSWORD" >> $GITHUB_ENV
+            echo "ABDM_KEYSTORE_KEY_ALIAS=$ABDM_KEYSTORE_KEY_ALIAS" >> $GITHUB_ENV
+            echo "ABDM_KEYSTORE_KEY_PASSWORD=$ABDM_KEYSTORE_KEY_PASSWORD" >> $GITHUB_ENV
+          fi
+
+      # Steps specific to macOS (to create DMG for macOS)
+      - name: Install create-dmg (for macOS)
+        if: startsWith(matrix.os, 'macos-')
+        run: |
+          brew install create-dmg
+
+      - name: Gradle
+        run: |
+          ./gradlew
+        shell: "bash"
+
+      - name: Build package for current OS using gradle
+        shell: bash
+        run: |
+          ./gradlew createReleaseFolderForCi
+
+      - name: Release Gradle to unlock cache files
+        shell: bash
+        run: |
+          ./gradlew -stop
+
+      - name: Upload output to artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          path: ./build/ci-release
+          name: app-${{ matrix.os }}
+          retention-days: 3
+
+  release:
+    runs-on: "ubuntu-latest"
+    needs: [ "create-packages" ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download All Artifacts Into One Directory
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: app-*
+          merge-multiple: true
+
+      - name: Move nightly tag to current commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa nightly -m "Nightly build ${GITHUB_SHA}"
+          git push origin refs/tags/nightly --force
+
+      - name: Clean up stale assets from previous nightly release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          assets=$(gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null || true)
+          for asset in $assets; do
+            gh release delete-asset nightly "$asset" --yes || true
+          done
+
+      - name: Generate nightly release notes
+        run: |
+          COMMIT_TITLE=$(git log -1 --pretty=%s "${GITHUB_SHA}")
+          BUILD_TIME=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          {
+            echo "## Nightly Rolling Build"
+            echo ""
+            echo "Automated rolling pre-release built from \`master\`."
+            echo ""
+            echo "- **Commit**: \`${GITHUB_SHA}\`"
+            echo "- **Message**: ${COMMIT_TITLE}"
+            echo "- **Built at**: ${BUILD_TIME}"
+            if [ -f "release/release-notes.md" ]; then
+              echo ""
+              echo "---"
+              echo ""
+              cat release/release-notes.md
+            fi
+          } > nightly-notes.md
+
+      - name: Publish Nightly Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "Nightly Build (master)"
+          prerelease: true
+          make_latest: false
+          draft: false
+          files: |
+            release/binaries/*
+          body_path: nightly-notes.md
+
+      - name: Remove artifacts to free space
+        uses: geekyeggo/delete-artifact@v5
+        with:
+          name: app-*
