@@ -33,11 +33,12 @@
    - 无限速（`0L`）采用零锁快路径；读取缓冲提升至 `64 KiB`，首错退避缩短至 `250 ms`；修复中后期 Work-Stealing 竞态，并优化 OkHttp 连接池、Socket 接收缓冲与 `30 s` 系统代理缓存。
 
 2. **极速启下与未知大小流式优化**
-   - 默认解除“加载中禁用添加按钮”，首次弹出添加窗口跳过 `500 ms` 防抖并异步提取兜底文件名。
-   - HTTP 探针采用短超时（`5s / 8s / 12s`）与 `30 s` 单次结果缓存复用；修复服务端不支持 `Range` 时的盲分片/未知大小流式下载中断问题。
+   - 基于 Java 25 `AOTCache` 与异步预热实现极速启动；默认解除“加载中禁用添加按钮”，首次弹出添加窗口跳过 `500 ms` 防抖并异步提取兜底文件名，支持扩展响应元信息零 RTT 预热。
+   - HTTP 探针采用短超时（`5s / 8s / 12s`）与 `30 s` 单次结果缓存复用；支持开放区间 `Range` 兼容非标准左闭右开服务端、不可续传动态小文件自动降级重下，修复服务端不支持 `Range` 时的盲分片/未知大小流式下载中断问题，并保护服务端 `Content-Disposition` 真实文件名不被 URL 尾段覆盖。
 
 3. **根治双弹窗与浏览器强劫持机制**
-   - 桌面端同链接弹窗自动置顶复用（含 `2.5 s` 防抖）与 IPC 启动同步；配套 [KMDM 浏览器扩展](https://github.com/Heccdod/km-download-manager-browser-integration) 在 MV3 下收敛为单出口 `downloads.onCreated` 接管、`3 s` URL 去重与“先暂停后无损交还”策略，彻底根除双弹窗并覆盖重定向链、`cookieStoreId`、`Referer` 与 `filename*=`。
+   - 桌面端同链接弹窗自动置顶复用（含 `2.5 s` 防抖）与 IPC 启动同步；配套 [KMDM 浏览器扩展](https://github.com/Heccdod/km-download-manager-browser-integration) 在 MV3 下收敛为单出口 `downloads.onCreated` 接管、`3 s` URL 去重与“先暂停后无损交还”策略，接管后实时补擦除记录并短暂抑制下载浮层气泡，彻底根除双弹窗并覆盖重定向链、`cookieStoreId`、`Referer` 与 `filename*=`。
+   - 遇到 HTTP 403 / 站方风控质询拒绝时，自动弹出「交给浏览器下载」与「一键关闭该站点自动捕获」快捷入口，并将站点规则双向同步至浏览器扩展。
 
 4. **全能计划任务中心与右键单任务计划**
    - 计划队列支持**每周循环 / 单次指定日期**、随软件启动自动开启队列、每队列最大重试次数，以及完成后**自动打开文件、退出 KMDM 或跨平台关机/休眠/睡眠（支持倒计时确认弹窗）**。
@@ -57,7 +58,7 @@
 
 8. **四开关精细化通知与不抢焦点悬浮卡片**
    - 将原版单一提示拆分为 4 个互不干扰的独立开关：「下载进度弹窗」「下载完成弹窗」「下载开始悬浮提示」「下载结束悬浮提示」。
-   - 桌面右下角独立无边框卡片不抢当前焦点，鼠标悬停暂停 `6 s` 自动隐藏倒计时，点击直接呼出任务窗口。
+   - Windows 下采用无黑边圆角独立悬浮卡片与 120Hz Win32 DWM 丝滑入退场动效，不抢当前焦点，`3 s` 自动隐藏并附带底部进度条（鼠标悬停暂停），点击直接呼出任务窗口；同时新增静默捕获下的「同名文件已存在（替换 / 新文件 / 跳过）」悬浮卡片即时决策。
 
 9. **LX Music 美学一体主题与独立双栏主题编辑器**
    - 换装全新 **V6-Neon《超频棱镜 · 曜石霓光》**全端品牌图标；内置 5 套一体艺术主题（水墨烟岚、静夜孤月、月华桂影、青岚微风、绯云暖灯）。
@@ -85,24 +86,26 @@
 
 ## 界面预览 (Screenshots)
 
-> 注：以下预览图位已切换为 KMDM 全新结构路径，待补拍最新版真实界面截图后直接覆盖对应路径文件即可展示。
-
 <div align="center">
 
-<!-- 待补拍真实截图 1：主界面深色/艺术主题（推荐 1280×800） -->
-<!-- <img alt="KMDM Home Dark" src="docs/images/screenshots/kmdm-home-dark.png" width="88%"> -->
+#### 主界面 · 深色艺术主题「静夜孤月」
+<img alt="KMDM 主界面 - 深色艺术主题「静夜孤月」" src="assets/screenshots/kmdm-home-dark.png" width="88%">
 
-<!-- 待补拍真实截图 2：主界面浅色/艺术主题（推荐 1280×800） -->
-<!-- <img alt="KMDM Home Light" src="docs/images/screenshots/kmdm-home-light.png" width="88%"> -->
+#### 主界面 · 浅色艺术主题「青岚微风」
+<img alt="KMDM 主界面 - 浅色艺术主题「青岚微风」" src="assets/screenshots/kmdm-home-light.png" width="88%">
 
-<!-- 待补拍真实截图 3：高速多线程下载进度窗口（推荐 860×560） -->
-<!-- <img alt="KMDM Download Progress" src="docs/images/screenshots/kmdm-download-progress.png" width="76%"> -->
+#### 独立双栏主题配色与背景编辑器（Verdant Breeze）
+<img alt="KMDM 独立双栏主题配色与背景编辑器" src="assets/screenshots/kmdm-theme-editor.png" width="84%">
 
-<!-- 待补拍真实截图 4：独立可缩放双栏主题与背景编辑器（推荐 1100×720） -->
-<!-- <img alt="KMDM Theme & Backdrop Editor" src="docs/images/screenshots/kmdm-theme-editor.png" width="84%"> -->
+#### 设置中心「配置」与浏览器下载捕获同步
+<img alt="KMDM 设置中心配置与浏览器下载捕获同步" src="assets/screenshots/kmdm-settings-config.png" width="84%">
 
-<!-- 待补拍真实截图 5：设置「配置 / 站点管理 / 计划任务」界面（推荐 1000×680） -->
-<!-- <img alt="KMDM Configuration & Site Manager" src="docs/images/screenshots/kmdm-settings-config.png" width="84%"> -->
+#### 高速多线程下载进度窗口 & 静默捕获同名文件悬浮卡片
+<p align="center">
+  <img alt="KMDM 高速多线程下载进度窗口" src="assets/screenshots/kmdm-download-progress.png" width="48%">
+  &nbsp;
+  <img alt="KMDM 静默捕获同名文件悬浮卡片（替换 / 新文件 / 跳过）" src="assets/screenshots/kmdm-duplicate-toast.png" width="48%">
+</p>
 
 </div>
 
@@ -139,6 +142,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Heccdod/km-download-manager/
 3. 在仓库根目录执行打包命令：
    ```bash
    ./gradlew createReleaseDistributable
+   ```
+   如需生成带 Java 25 `AOTCache` 预热缓存的 Windows / 桌面分发包，可执行：
+   ```bash
+   ./gradlew :desktop:app:postReleaseDistributable
    ```
    （或使用 CI 聚合任务 `./gradlew createReleaseFolderForCi`）
 
